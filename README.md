@@ -118,7 +118,7 @@ capture (une toutes les 30 images) à la référence, à la position que la
 ROM a écrite dans le journal : bords de la route ligne par ligne
 (tolérance 1 pixel) et bandes claires/sombres. Les trois pires captures
 vont dans `build/check/rapport/` (référence, ROM, différences). `make
-check` reconstruit tout : refaire `make` ensuite.
+check` reconstruit ensuite la ROM normale.
 
 Référence : le modèle de `race/project.c` de F1 Exhaust Note 32, en
 flottants. État actuel (198 captures, un tour) : **centre et largeur à 1
@@ -126,13 +126,16 @@ pixel près sur toutes les lignes, bandes toutes justes** ; `make check`
 passe.
 
 **Coût** (NTSC, un tour réel de 6 000 images, avec les objets) : route
-**66 800 cycles par image (52 %)**, objets 19 300 en moyenne (45 000 au
-pire), DMA et avancée ~3 000. Pire image : **116 000 cycles, 91 %** :
-60 images/s tenues, sans DMA pendant l'affichage. Dans la route : ~11 500
-cycles pour les 128 segments qui ne couvrent aucune ligne (90 chacun),
-~11 700 pour les 127 lignes (92 chacune), ~28 000 pour les 32 segments qui
-en couvrent (projections, division, préparation). La suite des gains passe
-par l'assembleur.
+**54 300 cycles par image (42 %)** en assembleur (`src/road_asm.S` ; 66 800
+en C, `make ROAD_ASM=0`), objets 19 300 en moyenne (45 000 au pire), DMA et
+avancée ~3 000. Pire image : **103 300 cycles, 81 %** : 60 images/s
+tenues, sans DMA pendant l'affichage. L'assembleur produit exactement les
+mêmes images que le C (600 captures d'un tour, identiques octet pour
+octet). Dans la route : ~9 000 cycles pour les 128 segments qui ne
+couvrent aucune ligne (70 chacun), ~9 000 pour les 127 lignes (70
+chacune), ~35 000 pour les 32 segments qui en couvrent (deux projections et
+une division chacun) : c'est près de l'horizon, où chaque ligne demande
+son propre segment, que se concentre le coût.
 
 **Attention** : jusqu'au patch 0003 de BlastEm, une image comptait double
 en mode sans affichage. Les mesures « sur un tour » ci-dessus portent en
@@ -181,7 +184,8 @@ et sur macOS.
 | `src/md.ld`           | carte mémoire : ROM en 000000, RAM en FF0000            |
 | `src/md.h`            | types, `muls16`/`mulu16`, VDP, carte VRAM, `MD_MARK`    |
 | `src/main.c`          | initialisation du VDP, boucle d'image                  |
-| `src/road.c`, `road.h` | la route : plan B, défilement ligne par ligne         |
+| `src/road.c`, `road.h` | la route : projection de F1EN32, plans A et B         |
+| `src/road_asm.S`      | `road_update` en assembleur (même calcul que le C)      |
 | `data/track.txt`      | le circuit (format de F1 Exhaust Note 32)              |
 | `tools/road.py`       | route en perspective : tiles, plan B, distances (C)    |
 | `src/props.c`, `props.h` | objets : tailles précalculées, tranches, sprites    |

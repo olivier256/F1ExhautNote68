@@ -26,9 +26,11 @@ DUMP_EVERY ?= 60
 COL     ?= 16
 SLICES  ?= 1
 PROPS   ?= 1
-CFLAGS  += -DPROP_COL=$(COL) -DPROP_SLICES=$(SLICES) -DWITH_PROPS=$(PROPS)
+# ROAD_ASM=0 : road_update en C (src/road.c) au lieu de l'assembleur
+ROAD_ASM ?= 1
+CFLAGS  += -DPROP_COL=$(COL) -DPROP_SLICES=$(SLICES) -DWITH_PROPS=$(PROPS) -DROAD_ASM=$(ROAD_ASM)
 
-OBJS := build/crt0.o build/main.o build/road.o build/props.o \
+OBJS := build/crt0.o build/main.o build/road.o build/road_asm.o build/props.o \
         build/road_data.o build/track_data.o build/props_data.o
 HEADERS := src/md.h src/road.h src/props.h
 
@@ -58,6 +60,9 @@ build/%_data.o: build/%_data.c $(HEADERS)
 build/%.o: src/%.s | build
 	$(CC) -m68000 -c $< -o $@
 
+build/%.o: src/%.S | build
+	$(CC) -m68000 -DROAD_ASM=$(ROAD_ASM) -c $< -o $@
+
 build/f1en68.elf: $(OBJS) src/md.ld
 	$(CC) $(LDFLAGS) $(OBJS) -o $@
 
@@ -81,7 +86,7 @@ run: build/f1en68.bin
 
 # Comparaison de la route au rendu de référence (tools/roadcheck.py) : ROM
 # sans objets (PROPS=0), CHECK_FRAMES images (6 000 : un tour), une capture
-# toutes les CHECK_EVERY images. Reconstruit tout : refaire « make » ensuite.
+# toutes les CHECK_EVERY images. Reconstruit ensuite la ROM normale.
 CHECK_FRAMES ?= 6000
 CHECK_EVERY ?= 30
 
@@ -92,7 +97,9 @@ check:
 	SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
 	BLASTEM_MD_LOG=build/check/md.log BLASTEM_DUMP_DIR=build/check BLASTEM_DUMP_EVERY=$(CHECK_EVERY) \
 	$(BLASTEM) -r U -b $(CHECK_FRAMES) build/f1en68.bin
-	python3 tools/roadcheck.py build/check/md.log build/check build/check/rapport
+	python3 tools/roadcheck.py build/check/md.log build/check build/check/rapport; \
+	st=$$?; rm -f build/*.o build/*_data.c build/f1en68.* build/col-*; \
+	$(MAKE) >/dev/null && echo "ROM normale reconstruite : build/f1en68.bin"; exit $$st
 
 clean:
 	rm -rf build

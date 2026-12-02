@@ -82,6 +82,15 @@ void road_advance(RoadPos *p, u16 speed)
     }
 }
 
+#ifndef ROAD_ASM
+#define ROAD_ASM 0
+#endif
+
+#if !ROAD_ASM
+/* Version C de road_update : la description du calcul. Avec ROAD_ASM = 1
+   (défaut du Makefile), c'est src/road_asm.S, le même calcul en
+   assembleur, qui est assemblé. */
+
 /* Écart latéral curveX (1/256 d'unité) projeté à la distance z : quarts de
    pixel, borné. */
 static s16 project(s32 curve_x, u16 z)
@@ -198,3 +207,4 @@ void road_update(const RoadPos *p)
         }
     }
 }
+#endif /* !ROAD_ASM */

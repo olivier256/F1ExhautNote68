@@ -114,7 +114,7 @@ void props_update(const RoadPos *p)
         if (ds >= FAR_SEGMENTS) {
             break;
         }
-        d4 = (s16)(ds * 64 - p->frac);
+        d4 = (s16)(ds * 64 - (p->frac >> 2));   /* quarts d'unité */
         if (d4 > 0) {
             u16 v16 = road_v16[d4];
             if (v16 < (ROAD_LINES - 1) * 16) {

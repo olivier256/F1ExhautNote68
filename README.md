@@ -23,20 +23,19 @@ changés par rapport à F1EN32 : palmiers à 900 unités du centre au lieu de
 1 150 ; panneau de 1 024 × 512 au lieu de 1 536 × 768, pour que toutes ses
 tailles tiennent en VRAM.
 
-**La route.** Le plan B (128 × 32 cellules) contient deux routes droites et
-centrées, dessinées une fois pour toutes par `tools/road.py` : la version
-claire (pixels 0 à 511) et la sombre (512 à 1023), 66 tiles en tout. À
-chaque image, `road_update` choisit pour chaque ligne sous l'horizon la
-version (bande claire ou sombre du segment vu) et le décalage horizontal.
-Virages, sur le modèle de F1 Exhaust Note 32 : on suit les 48 segments
-devant la caméra ; la pente latérale cumule la courbure de chaque segment,
-l'écart latéral cumule la pente ; l'écart du début de chaque segment est
-projeté sur sa ligne (écart × hauteur au-dessus de l'horizon / 640), et
-les lignes entre deux débuts de segment sont interpolées. Devant la
-caméra, la route reste droite ; elle tourne en s'éloignant. Au-delà de 48
-segments (les 7 lignes sous l'horizon), de l'herbe seule, en attendant un
-décor sur le plan A. La table de défilement (896 octets) part par DMA au
-VBlank suivant.
+**La route** : la projection de `race/project.c` de F1 Exhaust Note 32
+(route plate pour l'instant), portée sur 68000 dans `src/road.c`. Le plan A
+contient la route claire (puis du transparent), le plan B la sombre (puis
+de l'herbe) : une seule copie de chaque route tous les 1 024 pixels. Pour
+chaque ligne sous l'horizon, le moteur calcule le centre de la route ; une
+ligne claire fait défiler A et B sur ce centre, une ligne sombre fait
+défiler A sur son transparent. Virages comme dans project.c : 160
+segments, glissement latéral cumulé, début de chaque segment projeté,
+lignes couvertes de bas en haut, centre interpolé. Adaptations au 68000 :
+tables par distance au lieu des divisions (hauteur en 1/128 de ligne,
+facteur de projection), produits 16 × 16, un bord n'est projeté que s'il
+sert, centre arrondi au pixel. Vérifié par `make check` : 1 pixel d'écart
+au plus avec le modèle, sur un tour complet.
 
 **Les objets.** `tools/props.py` reprend les dessins de F1EN32 et calcule,
 pour chaque type, des tailles de x 0,8 en x 0,8 depuis sa largeur en bas
@@ -107,6 +106,35 @@ DMA par image (max) : VRAM 1172, CRAM 0, VSRAM 0, remplissage 0, copie 0 ; penda
 sprites (max) : 47 listés, 26 par ligne, 288 points par ligne ; lignes en surnombre : 4 (sprites), 0 (points)
 ```
 
+## Vérifier la route : `make check`
+
+`tools/roadref.py` est un rendu de référence de la route, en flottants,
+indépendant du code C : même circuit (`tools/trackdef.py`, partagé avec
+`tools/track.py`), projection exacte (écart latéral intégré segment par
+segment jusqu'à l'horizon), chaque ligne dessinée pixel par pixel.
+`make check` construit la ROM sans objets (`PROPS=0`), la fait tourner un
+tour (6 000 images) dans BlastEm, et `tools/roadcheck.py` compare chaque
+capture (une toutes les 30 images) à la référence, à la position que la
+ROM a écrite dans le journal : bords de la route ligne par ligne
+(tolérance 1 pixel) et bandes claires/sombres. Les trois pires captures
+vont dans `build/check/rapport/` (référence, ROM, différences). `make
+check` reconstruit tout : refaire `make` ensuite.
+
+Référence : le modèle de `race/project.c` de F1 Exhaust Note 32, en
+flottants. État actuel (198 captures, un tour) : **centre et largeur à 1
+pixel près sur toutes les lignes, bandes toutes justes** ; `make check`
+passe.
+
+**Coût** (NTSC, un tour réel de 6 000 images) : route **96 700 cycles par
+image (76 %)**, objets 19 000 en moyenne (45 200 au pire). Au pire, le
+travail dépasse une image (138 %) : la ROM tombe alors à 30 images/s.
+L'optimisation de `road_update`, sous `make check`, est la prochaine
+étape.
+
+**Attention** : jusqu'au patch 0003 de BlastEm, une image comptait double
+en mode sans affichage. Les mesures « sur un tour » ci-dessus portent en
+réalité sur un demi-tour ; elles seront refaites avec la nouvelle route.
+
 ## Le C pour 68000
 
 - Types 16 bits par défaut (`u16`, `s16` de `src/md.h`) : le 68000 calcule
@@ -118,7 +146,7 @@ sprites (max) : 47 listés, 26 par ligne, 288 points par ligne ; lignes en surno
 
 ## Les mesures (BlastEm instrumenté)
 
-`blastem/patches/` modifie BlastEm v1.0.0 officiel en deux commits :
+`blastem/patches/` modifie BlastEm v1.0.0 officiel en trois commits :
 
 1. **Captures d'images** en mode sans affichage (`-b N`) :
    `BLASTEM_DUMP_DIR`, `BLASTEM_DUMP_EVERY`.
@@ -134,6 +162,9 @@ sprites (max) : 47 listés, 26 par ligne, 288 points par ligne ; lignes en surno
      (liste chaînée), le nombre de sprites et de points demandés par ligne,
      et les lignes au-delà des limites du VDP (20 sprites et 320 points en
      H40). C'est la demande, pas ce que le VDP a pu afficher.
+3. **Une image ne compte qu'une fois** sans affichage : sinon le compteur
+   d'images avançait deux fois par image (`-b N` faisait N/2 images, et
+   chaque capture était doublée).
 
 BlastEm est compilé avec le 68000 interprété (`NEW_CORE=1`), le cœur
 qu'il utilise sur un Mac ARM : une ROM donne les mêmes mesures sur Linux
@@ -151,7 +182,10 @@ et sur macOS.
 | `data/track.txt`      | le circuit (format de F1 Exhaust Note 32)              |
 | `tools/road.py`       | route en perspective : tiles, plan B, distances (C)    |
 | `src/props.c`, `props.h` | objets : tailles précalculées, tranches, sprites    |
+| `tools/trackdef.py`   | lecture du circuit, partagée                           |
 | `tools/track.py`      | circuit vers C : courbure, bandes, objets              |
+| `tools/roadref.py`    | rendu de référence de la route, en flottants           |
+| `tools/roadcheck.py`  | comparaison ROM / référence (`make check`)             |
 | `tools/props.py`      | objets en tailles réduites, découpés en sprites        |
 | `tools/checksum.py`   | taille de la ROM et somme de contrôle de l'en-tête     |
 | `tools/mdlog.py`      | résumé du journal de mesures                           |

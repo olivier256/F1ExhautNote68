@@ -7,6 +7,15 @@
 #include "road.h"
 #include "props.h"
 
+/* PROPS=0 (make) : la route seule, pour la comparer au rendu de référence. */
+#ifndef WITH_PROPS
+#define WITH_PROPS 1
+#endif
+
+/* Marqueurs de position (bits 15-12 : genre, bits 11-0 : valeur). */
+#define MARK_SEGMENT 0x4000
+#define MARK_FRAC 0x5000
+
 static volatile u16 vblank_count;
 
 void vint(void)
@@ -63,7 +72,9 @@ int main(void)
     road_init();
     props_init(road_first_tile + road_tile_count);
     road_update(&pos);
+#if WITH_PROPS
     props_update(&pos);
+#endif
     VDP_REG(1, 0x74);                   /* affichage activé */
     __asm__ volatile("move.w #0x2500, %%sr" ::: "cc"); /* VBlank (niveau 6) permise */
 
@@ -79,10 +90,17 @@ int main(void)
         last = vblank_count;
         MD_MARK(1);                     /* début du travail de l'image */
         dma_to_vram(road_hscroll, VRAM_HSCROLL, 224 * 2);
+#if WITH_PROPS
         dma_to_vram(sprite_table, VRAM_SAT, sprite_count * 4);
-        road_advance(&pos, 12);
+#endif
+        road_advance(&pos, 48);
+        /* Position de la table calculée ci-dessous, pour tools/roadcheck.py. */
+        MD_MARK(MARK_SEGMENT | pos.segment);
+        MD_MARK(MARK_FRAC | pos.frac);
         road_update(&pos);
+#if WITH_PROPS
         props_update(&pos);
+#endif
         MD_MARK(2);                     /* fin du travail de l'image */
     }
 }

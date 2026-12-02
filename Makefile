@@ -25,7 +25,8 @@ DUMP_EVERY ?= 60
 # seules, sans tranches (comme les portages de l'époque).
 COL     ?= 16
 SLICES  ?= 1
-CFLAGS  += -DPROP_COL=$(COL) -DPROP_SLICES=$(SLICES)
+PROPS   ?= 1
+CFLAGS  += -DPROP_COL=$(COL) -DPROP_SLICES=$(SLICES) -DWITH_PROPS=$(PROPS)
 
 OBJS := build/crt0.o build/main.o build/road.o build/props.o \
         build/road_data.o build/track_data.o build/props_data.o
@@ -78,7 +79,22 @@ run: build/f1en68.bin
 	python3 tools/ppm2png.py $$(ls build/run/*.ppm 2>/dev/null)
 	python3 tools/mdlog.py build/run/md.log
 
+# Comparaison de la route au rendu de référence (tools/roadcheck.py) : ROM
+# sans objets (PROPS=0), CHECK_FRAMES images (6 000 : un tour), une capture
+# toutes les CHECK_EVERY images. Reconstruit tout : refaire « make » ensuite.
+CHECK_FRAMES ?= 6000
+CHECK_EVERY ?= 30
+
+check:
+	$(MAKE) clean
+	$(MAKE) PROPS=0
+	rm -rf build/check && mkdir -p build/check
+	SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+	BLASTEM_MD_LOG=build/check/md.log BLASTEM_DUMP_DIR=build/check BLASTEM_DUMP_EVERY=$(CHECK_EVERY) \
+	$(BLASTEM) -r U -b $(CHECK_FRAMES) build/f1en68.bin
+	python3 tools/roadcheck.py build/check/md.log build/check build/check/rapport
+
 clean:
 	rm -rf build
 
-.PHONY: all disasm run clean
+.PHONY: all disasm run check clean

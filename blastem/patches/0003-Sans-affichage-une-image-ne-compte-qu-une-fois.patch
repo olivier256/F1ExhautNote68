@@ -1,0 +1,28 @@
+From 451c3539386ad0cc08439468370f1570232477af Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Wed, 2 Dec 2026 21:12:49 +0100
+Subject: [PATCH] Sans affichage, une image ne compte qu'une fois
+ (pushed_frame)
+
+---
+ vdp.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/vdp.c b/vdp.c
+index 81d8479..1991af3 100644
+--- a/vdp.c
++++ b/vdp.c
+@@ -3173,6 +3173,10 @@ static void advance_output_line(vdp_context *context)
+ 			context->cur_buffer = is_even ? FRAMEBUFFER_EVEN : FRAMEBUFFER_ODD;
+ 			context->pushed_frame = 1;
+ 			context->fb = NULL;
++		} else {
++			//sans affichage aussi, l'image est poussée : sinon la bordure du bas
++			//relance le compteur et l'image compte double (frame++ deux fois)
++			context->pushed_frame = 1;
+ 		}
+ 		vdp_update_per_frame_debug(context);
+ 		md_instr_frame_report(context);
+-- 
+2.43.0
+

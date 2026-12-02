@@ -33,6 +33,16 @@ static inline u32 mulu16(u16 a, u16 b)
     return r;
 }
 
+/* Division 32 / 16 -> quotient 16 bits signé, en une instruction (divs.w,
+   jusqu'à 158 cycles). Le quotient doit tenir sur 16 bits : à vérifier
+   avant l'appel. */
+static inline s16 divs16(s32 a, s16 b)
+{
+    s32 r = a;
+    __asm__("divs.w %1, %0" : "+d"(r) : "dmi"(b) : "cc");
+    return (s16)r;
+}
+
 /* Registre VDP n (0 à 23). */
 #define VDP_REG(n, v) (VDP_CTRL = (u16)(0x8000 | ((n) << 8) | ((v) & 0xFF)))
 

@@ -19,6 +19,10 @@ extern const s16 track_seg[]; /* courbure (bits 15-1), segment sombre (bit 0) */
    ligne d'écran, le mot du plan A puis celui du plan B. */
 extern u16 road_hscroll[224 * 2];
 
+/* Décalage horizontal du centre de la route, par ligne (96 + i), en pixels :
+   pour placer les objets. */
+extern s16 road_shift[ROAD_LINES];
+
 /* Position de la caméra sur le circuit : segment, et avancée dans le
    segment en quarts d'unité (0 à 63 ; un segment fait 256 unités). */
 typedef struct {

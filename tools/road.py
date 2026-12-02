@@ -12,7 +12,8 @@ Projection (celle de F1 Exhaust Note 32) : horizon en ligne 96, caméra à
 sa demi-largeur à l'écran vaut 768 x (y - 96) / 640 = 1,2 x (y - 96).
 
 Sorties : tiles (dédupliquées, retournement horizontal compris), carte du
-plan pour les lignes de cellules 12 à 27, et table des distances par ligne.
+plan pour les lignes de cellules 12 à 27, table des distances par ligne, et
+table inverse (ligne et échelle selon la distance) pour les objets.
 
 Usage : road.py sortie.c
 """
@@ -22,6 +23,8 @@ HORIZON = 96
 LINES = 224 - HORIZON          # lignes de route : 96 à 223
 CAM_H, FOCAL, HALF_W = 640, 128, 768
 FIRST_TILE = 16                 # les tiles 0 à 15 restent libres
+ROAD_LINES = LINES
+D4_MAX = 3072                   # distance des objets : 48 segments (PROP_D4_MAX)
 
 # Couleurs (palette 0) : voir PALETTE dans src/road.c
 SKY, GRASS, ASPHALT, ASPHALT_DARK, WHITE, RED = 0, 1, 2, 3, 4, 5
@@ -87,6 +90,11 @@ def main():
     out.write("const u16 road_z4[%d] = {\n" % LINES)
     for i in range(0, LINES, 16):
         out.write("    " + ", ".join(str(v) for v in z4[i:i + 16]) + ",\n")
+    out.write("};\n\n/* Hauteur au-dessus de l'horizon (1/16 de pixel) d'un point de la route\n   à la distance d4 (quarts d'unité) : 16 x 640 x 128 / (4 x d4). */\n")
+    v16 = [16 * (ROAD_LINES - 1)] + [min(16 * (ROAD_LINES - 1), 16 * CAM_H * FOCAL // (4 * d)) for d in range(1, D4_MAX)]
+    out.write("const u16 road_v16[%d] = {\n" % D4_MAX)
+    for i in range(0, D4_MAX, 16):
+        out.write("    " + ", ".join(str(v) for v in v16[i:i + 16]) + ",\n")
     out.write("};\n")
     print("%s : %d tiles (%d octets de VRAM)" % (sys.argv[1], len(tiles), 32 * len(tiles)))
 

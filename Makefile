@@ -21,8 +21,15 @@ BLASTEM ?= blastem/blastem
 FRAMES  ?= 120
 DUMP_EVERY ?= 60
 
-OBJS := build/crt0.o build/main.o build/road.o build/road_data.o build/track_data.o
-HEADERS := src/md.h src/road.h
+# Objets : largeur des colonnes (8, 16 ou 32) ; SLICES=0 pour les tailles
+# seules, sans tranches (comme les portages de l'époque).
+COL     ?= 16
+SLICES  ?= 1
+CFLAGS  += -DPROP_COL=$(COL) -DPROP_SLICES=$(SLICES)
+
+OBJS := build/crt0.o build/main.o build/road.o build/props.o \
+        build/road_data.o build/track_data.o build/props_data.o
+HEADERS := src/md.h src/road.h src/props.h
 
 all: build/f1en68.bin
 
@@ -36,7 +43,15 @@ build/road_data.c: tools/road.py | build
 build/track_data.c: tools/track.py data/track.txt | build
 	python3 tools/track.py data/track.txt $@
 
-build/%_data.o: build/%_data.c src/md.h
+build/props_data.c: tools/props.py build/col-$(COL) | build
+	python3 tools/props.py $(COL) $@
+
+# Repère de la largeur de colonne : changer COL regénère les objets.
+build/col-$(COL): | build
+	rm -f build/col-*
+	touch $@
+
+build/%_data.o: build/%_data.c $(HEADERS)
 	$(CC) $(CFLAGS) -Isrc -c $< -o $@
 
 build/%.o: src/%.s | build
@@ -60,7 +75,7 @@ run: build/f1en68.bin
 	SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
 	BLASTEM_MD_LOG=build/run/md.log BLASTEM_DUMP_DIR=build/run BLASTEM_DUMP_EVERY=$(DUMP_EVERY) \
 	$(BLASTEM) -r U -b $(FRAMES) build/f1en68.bin
-	python3 tools/ppm2png.py build/run/*.ppm
+	python3 tools/ppm2png.py $$(ls build/run/*.ppm 2>/dev/null)
 	python3 tools/mdlog.py build/run/md.log
 
 clean:

@@ -1,9 +1,11 @@
-/* F1 Exhaust Note 68 : la route seule, parcourue à vitesse fixe.
+/* F1 Exhaust Note 68 : la route et ses palmiers, parcourus à vitesse fixe.
    Chaque image : au VBlank, transfert par DMA de la table de défilement
-   calculée à l'image précédente, puis calcul de la suivante. Les
+   et de la table des sprites calculées à l'image précédente, puis calcul
+   des suivantes. Les
    marqueurs encadrent le travail de l'image. */
 #include "md.h"
 #include "road.h"
+#include "props.h"
 
 static volatile u16 vblank_count;
 
@@ -59,7 +61,9 @@ int main(void)
     vdp_init();
     vram_clear();
     road_init();
+    props_init(road_first_tile + road_tile_count);
     road_update(&pos);
+    props_update(&pos);
     VDP_REG(1, 0x74);                   /* affichage activé */
     __asm__ volatile("move.w #0x2500, %%sr" ::: "cc"); /* VBlank (niveau 6) permise */
 
@@ -75,8 +79,10 @@ int main(void)
         last = vblank_count;
         MD_MARK(1);                     /* début du travail de l'image */
         dma_to_vram(road_hscroll, VRAM_HSCROLL, 224 * 2);
+        dma_to_vram(sprite_table, VRAM_SAT, sprite_count * 4);
         road_advance(&pos, 12);
         road_update(&pos);
+        props_update(&pos);
         MD_MARK(2);                     /* fin du travail de l'image */
     }
 }

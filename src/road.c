@@ -15,6 +15,7 @@
 #include "road.h"
 
 u16 road_hscroll[224 * 2];
+s16 road_shift[ROAD_LINES];
 
 #define ROAD_CENTER 256   /* centre de la route dans chaque version */
 #define DARK_OFFSET 512   /* la version sombre, 512 pixels plus loin */
@@ -69,6 +70,7 @@ void road_update(const RoadPos *p)
        lignes : on ne change de segment qu'en franchissant sa limite. */
     const u16 *z = road_z4 + ROAD_LINES - 1;
     u16 *h = road_hscroll + 223 * 2 + 1;  /* mot du plan B, ligne 223 */
+    s16 *rs = road_shift + ROAD_LINES - 1;
     const s16 *end = track_seg + track_count;
     const s16 *t = track_seg + p->segment;
     u16 limit = 64 - p->frac;
@@ -96,6 +98,7 @@ void road_update(const RoadPos *p)
         if ((u16)(sh + SHIFT_MAX) > 2 * SHIFT_MAX) {
             sh = sh < 0 ? -SHIFT_MAX : SHIFT_MAX;
         }
+        *rs-- = sh;
         *h = (base + (u16)sh) & 0x3FF;
         h -= 2;
     }

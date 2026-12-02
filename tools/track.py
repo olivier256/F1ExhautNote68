@@ -3,8 +3,12 @@
 
 Lignes 'road ENTREE TENUE SORTIE COURBE DENIVELE' : la courbure passe de 0
 à COURBE pendant ENTREE segments (en p^2), reste à COURBE pendant TENUE,
-puis revient à 0 pendant SORTIE (en cosinus). Le dénivelé et les lignes
-'object' sont ignorés pour l'instant.
+puis revient à 0 pendant SORTIE (en cosinus). Le dénivelé est ignoré pour
+l'instant.
+
+Lignes 'object TYPE X PREMIER DERNIER PAS' : un objet tous les PAS
+segments, à l'écart X du centre de la route. Seuls les palmiers sont lus
+pour l'instant.
 
 Sortie, un mot par segment, track_seg[] :
   bits 15 à 1 : courbure x CURVE_SCALE (signée, paire) ;
@@ -20,9 +24,12 @@ import sys
 CURVE_SCALE = 1024
 RUMBLE = 3
 
-curves = []
+curves, objects = [], []
 for line in open(sys.argv[1]):
     f = line.split()
+    if f and f[0] == "object" and f[1] == "palm":
+        x, first, last, step = int(f[2]), int(f[3]), int(f[4]), int(f[5])
+        objects += [(s, x) for s in range(first, last + 1, step)]
     if not f or f[0] != "road":
         continue
     entree, tenue, sortie, courbe = int(f[1]), int(f[2]), int(f[3]), float(f[4])
@@ -43,4 +50,9 @@ out.write("const u16 track_count = %d;\n\nconst s16 track_seg[%d] = {\n" % (n, n
 for i in range(0, n, 16):
     out.write("    " + ", ".join(str(v) for v in words[i:i + 16]) + ",\n")
 out.write("};\n")
-print("%s : %d segments" % (sys.argv[2], n))
+objects.sort()
+out.write("\n/* Objets, par segment croissant ; kx = écart x 65536 / 10240. */\n")
+out.write("const u16 track_object_count = %d;\n" % len(objects))
+out.write("const u16 track_object_seg[] = { %s };\n" % ", ".join(str(s) for s, x in objects))
+out.write("const s16 track_object_kx[] = { %s };\n" % ", ".join(str(round(x * 65536 / 10240)) for s, x in objects))
+print("%s : %d segments, %d objets" % (sys.argv[2], n, len(objects)))

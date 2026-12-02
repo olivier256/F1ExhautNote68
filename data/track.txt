@@ -37,10 +37,10 @@ road     0     62     0      0       0
 # gauche ; demi-largeur de la route 768), premier et dernier segment, pas
 #       type       écart  premier dernier pas
 object  billboard  -1250      4    1060   48
-object  palm        1150     12    1060   24
-object  palm       -1150     24     400   24
+object  palm         900     12    1060   24
+object  palm        -900     24     400   24
 object  tires        980     30     240    9
 object  tires       -980     35     240    9
 object  tires        980    440     560    8
 object  tires       -980    600     760    8
-object  palm        -1150   780    1060   20
+object  palm        -900    780    1060   20

@@ -125,11 +125,14 @@ flottants. État actuel (198 captures, un tour) : **centre et largeur à 1
 pixel près sur toutes les lignes, bandes toutes justes** ; `make check`
 passe.
 
-**Coût** (NTSC, un tour réel de 6 000 images) : route **96 700 cycles par
-image (76 %)**, objets 19 000 en moyenne (45 200 au pire). Au pire, le
-travail dépasse une image (138 %) : la ROM tombe alors à 30 images/s.
-L'optimisation de `road_update`, sous `make check`, est la prochaine
-étape.
+**Coût** (NTSC, un tour réel de 6 000 images, avec les objets) : route
+**66 800 cycles par image (52 %)**, objets 19 300 en moyenne (45 000 au
+pire), DMA et avancée ~3 000. Pire image : **116 000 cycles, 91 %** :
+60 images/s tenues, sans DMA pendant l'affichage. Dans la route : ~11 500
+cycles pour les 128 segments qui ne couvrent aucune ligne (90 chacun),
+~11 700 pour les 127 lignes (92 chacune), ~28 000 pour les 32 segments qui
+en couvrent (projections, division, préparation). La suite des gains passe
+par l'assembleur.
 
 **Attention** : jusqu'au patch 0003 de BlastEm, une image comptait double
 en mode sans affichage. Les mesures « sur un tour » ci-dessus portent en

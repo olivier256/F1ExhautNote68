@@ -104,14 +104,15 @@ static s16 project(s32 curve_x, u16 z)
 
 /* Lignes L = top à bottom - 1 (ligne d'écran 96 + L), entre le bord
    lointain (far_x4, far_y128) et le bord proche (near_x4, near_y128) :
-   centre interpolé, version claire ou sombre. Hauteurs en 1/128 de ligne. */
-static void cover(s16 top, s16 bottom, s16 far_x4, u16 far_y128, s16 near_x4, u16 near_y128,
-                  u16 dark)
+   centre interpolé, version claire ou sombre. Hauteurs en 1/128 de ligne ;
+   centre en 16.16 (le pixel est le mot haut). */
+static inline __attribute__((always_inline))
+void cover(s16 top, s16 bottom, s16 far_x4, u16 far_y128, s16 near_x4, u16 near_y128, u8 dark)
 {
     u16 dy = near_y128 - far_y128;                 /* > 0 */
-    s32 num = (s32)(s16)(near_x4 - far_x4) * 8192;     /* pente = num / dy : (Δx/4) / (dy/128) x 256 */
+    s32 num = (s32)(s16)(near_x4 - far_x4) * 8192; /* pente = num / dy : (Δx/4) / (dy/128) x 256 */
     s16 slope;                  /* 1/256 de pixel par ligne */
-    s32 x;                      /* 1/256 de pixel */
+    s32 x, step;                /* 16.16 */
     u16 *h = road_hscroll + (ROAD_HORIZON + top) * 2;
     s16 *rs = road_shift + top;
     s16 i;
@@ -119,67 +120,70 @@ static void cover(s16 top, s16 bottom, s16 far_x4, u16 far_y128, s16 near_x4, u1
         dy >>= 1;
         num >>= 1;
     }
-    if (num >= muls16(32767, (s16)dy)) {
-        slope = 32767;
-    } else if (num <= muls16(-32767, (s16)dy)) {
-        slope = -32767;
+    slope = dy ? divs16_sat(num, (s16)dy) : 0;
+    /* Centre à la ligne top : far + pente x (128 x top - far_y128) / 128,
+       plus un demi-pixel pour arrondir au plus proche. */
+    x = ((s32)far_x4 << 14) + (muls16(slope, (s16)(top * 128 - far_y128)) << 1) + 0x8000L;
+    step = (s32)slope << 8;
+    i = bottom - top;
+    if (dark) {
+        do {
+            const s16 sh = (s16)(x >> 16);
+            *rs++ = sh;
+            h[0] = (u16)HIDDEN & 0x3FF;
+            h[1] = (u16)(160 - ROAD_CENTER + sh) & 0x3FF;
+            h += 2;
+            x += step;
+        } while (--i);
     } else {
-        slope = divs16(num, (s16)dy);
-    }
-    /* Centre à la ligne top : far + pente x (128 x top - far_y128) / 128. */
-    x = ((s32)far_x4 << 6) + (muls16(slope, (s16)(top * 128 - far_y128)) >> 7);
-    for (i = bottom - top; i; i--) {
-        s16 sh = (s16)((x + 128) >> 8);     /* arrondi au pixel le plus proche */
-        u16 v = (u16)(160 - ROAD_CENTER + sh) & 0x3FF;
-        *rs++ = sh;
-        h[0] = dark ? (u16)HIDDEN & 0x3FF : v;
-        h[1] = v;
-        h += 2;
-        x += slope;
+        do {
+            const s16 sh = (s16)(x >> 16);
+            const u16 v = (u16)(160 - ROAD_CENTER + sh) & 0x3FF;
+            *rs++ = sh;
+            h[0] = v;
+            h[1] = v;
+            h += 2;
+            x += step;
+        } while (--i);
     }
 }
 
 void road_update(const RoadPos *p)
 {
-    const s16 *t = track_seg + p->segment, *end = track_seg + track_count;
     const u16 frac = p->frac;
-    s32 curve_x = 0;
-    s32 curve_dx = -(muls16(t[0] >> 1, (s16)frac) >> 8);
+    const s16 *c = track_curve + p->segment;   /* courbure du segment n */
+    const u16 *py;              /* road_y128[z] du bord n */
+    s32 curve_x, curve_dx;
     s16 clip = ROAD_LINES;      /* lignes L >= clip déjà couvertes */
+    u16 limit = ROAD_LINES * 128 - 127;        /* bord qui couvre : y128 < limit */
     s16 near_x4 = 0;
-    u16 near_y128 = 0;
-    u16 near_state = 0;         /* 0 : pas de bord proche visible ; 1 : bord
-                                   proche visible, pas encore projeté ; 2 : projeté */
-    s32 near_cx = 0;            /* curveX du bord proche */
-    u16 z = ROAD_SEGMENT - frac;
+    u16 last = 0;               /* dernier bord projeté (near_x4) */
     u16 n;
-    for (n = 0; n < ROAD_DRAW_DISTANCE; n++, z += ROAD_SEGMENT) {
-        const s16 e = *t;
+    /* n = 0 : le bord est à z = 256 - avancée, jamais visible. */
+    curve_dx = -(muls16(c[0], (s16)frac) >> 8);
+    curve_x = curve_dx;
+    curve_dx += *c++;
+    py = road_y128 + (2 * ROAD_SEGMENT - frac);
+    for (n = 1; n < ROAD_DRAW_DISTANCE; n++, py += ROAD_SEGMENT) {
         curve_x += curve_dx;
-        curve_dx += e >> 1;
-        if (z > ROAD_SEGMENT) {
-            /* Début du segment suivant (bord lointain de celui-ci). Il n'est
-               projeté que s'il couvre des lignes : vers l'horizon, la
-               plupart des segments tiennent dans une ligne déjà couverte. */
-            const u16 y128 = road_y128[z];
+        curve_dx += *c++;
+        if (*py < limit) {
+            /* Le segment n (entre les bords n - 1 et n) couvre des lignes.
+               Bord proche : le bord n - 1, projeté au tour d'avant ou ici. */
+            const u16 y128 = *py;
+            const u16 z = (u16)(py - road_y128);
             const s16 top = (s16)((y128 + 127) >> 7);
-            if (near_state && top < clip) {
-                const s16 x4 = project(curve_x, z);
-                if (near_state == 1) {
-                    near_x4 = project(near_cx, z - ROAD_SEGMENT);
-                }
-                cover(top, clip, x4, y128, near_x4, near_y128, e & 1);
-                clip = top;
-                near_x4 = x4;
-                near_state = 2;
-            } else {
-                near_state = 1;
+            const s16 x4 = project(curve_x, z);
+            if (last != n - 1) {
+                /* curveX du bord n - 1 : curveX - curveDX d'avant l'ajout. */
+                near_x4 = project(curve_x - (curve_dx - c[-1]), z - ROAD_SEGMENT);
             }
-            near_y128 = y128;
-            near_cx = curve_x;
-        }
-        if (++t == end) {
-            t = track_seg;
+            cover(top, clip, x4, y128, near_x4, py[-ROAD_SEGMENT],
+                  track_dark[(u16)(c - track_curve) - 1]);
+            clip = top;
+            limit = (u16)(clip * 128 - 127);
+            near_x4 = x4;
+            last = n;
         }
     }
     /* Au-delà de 160 segments : de l'herbe. */

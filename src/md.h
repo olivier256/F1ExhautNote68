@@ -43,6 +43,22 @@ static inline s16 divs16(s32 a, s16 b)
     return (s16)r;
 }
 
+/* Division 32 / 16 saturée : si le quotient ne tient pas sur 16 bits
+   (indicateur V de divs.w), +32767 ou -32767 selon le signe de a. b > 0. */
+static inline s16 divs16_sat(s32 a, s16 b)
+{
+    s32 r = a;
+    __asm__("divs.w %2, %0\n\t"
+            "bvc.s 1f\n\t"
+            "move.w #32767, %0\n\t"
+            "tst.l %1\n\t"
+            "bpl.s 1f\n\t"
+            "neg.w %0\n"
+            "1:"
+            : "+d"(r) : "d"(a), "dmi"(b) : "cc");
+    return (s16)r;
+}
+
 /* Registre VDP n (0 à 23). */
 #define VDP_REG(n, v) (VDP_CTRL = (u16)(0x8000 | ((n) << 8) | ((v) & 0xFF)))
 

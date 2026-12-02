@@ -1,0 +1,39 @@
+/* Accès au matériel Mega Drive : VDP, marqueurs de mesure. Types 16 bits
+   par défaut : le 68000 calcule en 16 bits deux fois plus vite qu'en 32. */
+#ifndef MD_H
+#define MD_H
+
+typedef unsigned char u8;
+typedef signed char s8;
+typedef unsigned short u16;
+typedef signed short s16;
+typedef unsigned long u32;
+typedef signed long s32;
+
+#define VDP_DATA (*(volatile u16 *)0xC00000)
+#define VDP_DATA32 (*(volatile u32 *)0xC00000)
+#define VDP_CTRL (*(volatile u16 *)0xC00004)
+#define VDP_CTRL32 (*(volatile u32 *)0xC00004)
+
+/* Registre VDP n (0 à 23). */
+#define VDP_REG(n, v) (VDP_CTRL = (u16)(0x8000 | ((n) << 8) | ((v) & 0xFF)))
+
+/* Commandes d'adresse (Genesis Technical Overview, §G). */
+#define VDP_VRAM_WRITE(a) (0x40000000UL | (((u32)(a) & 0x3FFF) << 16) | ((u32)(a) >> 14))
+#define VDP_CRAM_WRITE(a) (0xC0000000UL | ((u32)(a) << 16))
+#define VDP_VSRAM_WRITE(a) (0x40000010UL | ((u32)(a) << 16))
+#define VDP_DMA_FLAG 0x80UL
+
+/* Carte de la VRAM (mode H40, comme l'exemple 2 du manuel). */
+#define VRAM_SAT 0xA800   /* table des sprites, 640 octets */
+#define VRAM_HSCROLL 0xAC00
+#define VRAM_WINDOW 0xB000
+#define VRAM_PLANE_A 0xC000
+#define VRAM_PLANE_B 0xE000
+
+/* Marqueur de mesure : BlastEm instrumenté (BLASTEM_MD_LOG) note l'image, la
+   ligne et le cycle 68000 de chaque écriture. Sans effet sur une console :
+   $A13000 est la zone /TIME de la cartouche, sans circuit ici. */
+#define MD_MARK(v) (*(volatile u16 *)0xA13000 = (u16)(v))
+
+#endif

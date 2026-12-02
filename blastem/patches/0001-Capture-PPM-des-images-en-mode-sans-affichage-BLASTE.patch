@@ -1,0 +1,45 @@
+From 442bed8217f50803b9f67d3b910f704f3b227624 Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Wed, 2 Dec 2026 18:25:50 +0100
+Subject: [PATCH 1/2] Capture PPM des images en mode sans affichage
+ (BLASTEM_DUMP_DIR, BLASTEM_DUMP_EVERY)
+
+---
+ vdp.c | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/vdp.c b/vdp.c
+index 77d4d73..72cfa1a 100644
+--- a/vdp.c
++++ b/vdp.c
+@@ -3103,6 +3103,27 @@ static void advance_output_line(vdp_context *context)
+ 			context->fb = NULL;
+ 		}
+ 		vdp_update_per_frame_debug(context);
++		if (headless && getenv("BLASTEM_DUMP_DIR")) {
++			const char *ev = getenv("BLASTEM_DUMP_EVERY");
++			uint32_t every = ev ? atoi(ev) : 60;
++			if (every && context->frame % every == 0) {
++				char path[512];
++				snprintf(path, sizeof(path), "%s/frame_%05u.ppm", getenv("BLASTEM_DUMP_DIR"), context->frame);
++				FILE *f = fopen(path, "wb");
++				if (f) {
++					uint32_t h = context->inactive_start + context->border_top + context->border_bot;
++					fprintf(f, "P6\n%d %u\n255\n", LINEBUF_SIZE, h);
++					for (uint32_t y = 0; y < h; y++) {
++						pixel_t *row = (pixel_t *)(((char *)context->fb) + context->output_pitch * y);
++						for (int x = 0; x < LINEBUF_SIZE; x++) {
++							uint32_t c = row[x];
++							fputc((c >> 16) & 0xFF, f); fputc((c >> 8) & 0xFF, f); fputc(c & 0xFF, f);
++						}
++					}
++					fclose(f);
++				}
++			}
++		}
+ 		context->h40_lines = 0;
+ 		context->frame++;
+ 		context->output_lines = 0;
+-- 
+2.43.0
+

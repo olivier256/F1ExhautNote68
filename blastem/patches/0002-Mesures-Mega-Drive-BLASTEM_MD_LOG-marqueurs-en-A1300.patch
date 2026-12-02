@@ -1,0 +1,268 @@
+From 11cc8688802b3146d0cea336e463ecfba8b5a40d Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Wed, 2 Dec 2026 18:37:04 +0100
+Subject: [PATCH 2/2] Mesures Mega Drive (BLASTEM_MD_LOG) : marqueurs en
+ $A13000, DMA et sprites par image
+
+---
+ Makefile   |  2 +-
+ genesis.c  | 21 ++++++++++++++++
+ md_instr.c | 23 +++++++++++++++++
+ md_instr.h | 36 +++++++++++++++++++++++++++
+ vdp.c      | 73 ++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 154 insertions(+), 1 deletion(-)
+ create mode 100644 md_instr.c
+ create mode 100644 md_instr.h
+
+diff --git a/Makefile b/Makefile
+index 96c73ff..7f73af8 100644
+--- a/Makefile
++++ b/Makefile
+@@ -282,7 +282,7 @@ else
+ RENDEROBJS+= $(LIBZOBJS) png.o
+ endif
+ 
+-COREOBJS:=system.o genesis.o vdp.o io.o romdb.o hash.o xband.o realtec.o i2c.o nor.o $(M68KOBJS) \
++COREOBJS:=system.o genesis.o vdp.o md_instr.o io.o romdb.o hash.o xband.o realtec.o i2c.o nor.o $(M68KOBJS) \
+ 	sega_mapper.o multi_game.o megawifi.o $(NET) serialize.o $(TERMINAL) $(CONFIGOBJS) gst.o \
+ 	$(TRANSOBJS) $(AUDIOOBJS) saves.o jcart.o gen_player.o coleco.o pico_pcm.o ymz263b.o \
+ 	segacd.o lc8951.o cdimage.o cdd_mcu.o cd_graphics.o cdd_fader.o sft_mapper.o mediaplayer.o \
+diff --git a/genesis.c b/genesis.c
+index bf75f93..2e4fb6d 100644
+--- a/genesis.c
++++ b/genesis.c
+@@ -4,6 +4,7 @@
+  BlastEm is free software distributed under the terms of the GNU General Public License version 3 or greater. See COPYING for full license text.
+ */
+ #include "genesis.h"
++#include "md_instr.h"
+ #include "segacd.h"
+ #include "blastem.h"
+ #include "nor.h"
+@@ -626,6 +627,7 @@ static m68k_context *sync_components(m68k_context * context, uint32_t address)
+ 			if (gen->mapper_type == MAPPER_JCART) {
+ 				jcart_adjust_cycles(gen, deduction);
+ 			}
++			md_instr_mclk_base += deduction;
+ 			context->cycles -= deduction;
+ 			z80_adjust_cycles(z_context, deduction);
+ 			ym_adjust_cycles(gen->ym, deduction);
+@@ -1918,6 +1920,19 @@ static void toggle_tmss_rom(genesis_context *gen)
+ 	m68k_invalidate_code_range(context, 0, 0x400000);
+ }
+ 
++static void md_instr_mark(m68k_context *context, uint16_t value)
++{
++	FILE *log = md_instr_log();
++	if (!log) {
++		return;
++	}
++	genesis_context *gen = context->system;
++	vdp_run_context(gen->vdp, context->cycles);
++	uint64_t mclk = md_instr_mclk_base + context->cycles;
++	fprintf(log, "MARK f=%u v=%u h=%u c=%llu val=%04X\n", gen->vdp->frame, gen->vdp->vcounter, gen->vdp->hslot,
++		(unsigned long long)(mclk / MCLKS_PER_68K), value);
++}
++
+ static void *unused_write(uint32_t location, void *vcontext, uint16_t value)
+ {
+ 	m68k_context *context = vcontext;
+@@ -1932,6 +1947,9 @@ static void *unused_write(uint32_t location, void *vcontext, uint16_t value)
+ 	}
+ 
+ 	uint8_t has_tmss = gen->version_reg & 0xF;
++	if (location == MD_INSTR_MARK_ADDR) {
++		md_instr_mark(context, value);
++	}
+ 	if (has_tmss && (location == 0xA14000 || location == 0xA14002)) {
+ 		gen->tmss_lock[location >> 1 & 1] = value;
+ 		check_tmss_lock(gen);
+@@ -1954,6 +1972,9 @@ static void *unused_write_b(uint32_t location, void *vcontext, uint8_t value)
+ 	m68k_context *context = vcontext;
+ 	genesis_context *gen = context->system;
+ 	uint8_t has_tmss = gen->version_reg & 0xF;
++	if ((location & ~1) == MD_INSTR_MARK_ADDR) {
++		md_instr_mark(context, value);
++	}
+ 	if (has_tmss && location >= 0xA14000 && location <= 0xA14003) {
+ 		uint32_t offset = location >> 1 & 1;
+ 		if (location & 1) {
+diff --git a/md_instr.c b/md_instr.c
+new file mode 100644
+index 0000000..e418203
+--- /dev/null
++++ b/md_instr.c
+@@ -0,0 +1,23 @@
++#include <stdlib.h>
++#include <string.h>
++#include "md_instr.h"
++
++md_instr_dma md_instr_dma_frame;
++uint64_t md_instr_mclk_base;
++
++FILE *md_instr_log(void)
++{
++	static int initialized;
++	static FILE *log;
++	if (!initialized) {
++		initialized = 1;
++		const char *path = getenv("BLASTEM_MD_LOG");
++		if (path && *path) {
++			log = strcmp(path, "-") ? fopen(path, "w") : stderr;
++			if (log && log != stderr) {
++				setvbuf(log, NULL, _IOFBF, 1 << 16);
++			}
++		}
++	}
++	return log;
++}
+diff --git a/md_instr.h b/md_instr.h
+new file mode 100644
+index 0000000..e59d5fa
+--- /dev/null
++++ b/md_instr.h
+@@ -0,0 +1,36 @@
++#ifndef MD_INSTR_H_
++#define MD_INSTR_H_
++/*
++ Mesures Mega Drive pour F1ExhautNote68.
++
++ Activées par la variable d'environnement BLASTEM_MD_LOG :
++   BLASTEM_MD_LOG=-        journal sur stderr
++   BLASTEM_MD_LOG=chemin   journal dans ce fichier
++
++ Lignes écrites :
++   MARK f=<image> v=<ligne> h=<slot> c=<cycle 68000 absolu> val=<valeur>
++     à chaque écriture du 68000 à l'adresse MD_INSTR_MARK_ADDR ($A13000).
++   FRAME f=<image> ...
++     une fois par image, à la fin de l'affichage : DMA de l'image, et
++     occupation des sprites par ligne d'après la table des sprites.
++*/
++#include <stdint.h>
++#include <stdio.h>
++
++#define MD_INSTR_MARK_ADDR 0xA13000
++
++typedef struct {
++	uint32_t dma68k_vram;   /* octets 68000 -> VRAM */
++	uint32_t dma68k_cram;   /* octets 68000 -> CRAM */
++	uint32_t dma68k_vsram;  /* octets 68000 -> VSRAM */
++	uint32_t dma_fill;      /* octets remplis */
++	uint32_t dma_copy;      /* octets copiés VRAM -> VRAM */
++	uint32_t dma_active;    /* octets (tous types) transférés pendant l'affichage */
++} md_instr_dma;
++
++extern md_instr_dma md_instr_dma_frame;
++extern uint64_t md_instr_mclk_base; /* cycles maîtres retirés par les recalages de BlastEm */
++
++FILE *md_instr_log(void); /* NULL si les mesures sont coupées */
++
++#endif //MD_INSTR_H_
+diff --git a/vdp.c b/vdp.c
+index 72cfa1a..81d8479 100644
+--- a/vdp.c
++++ b/vdp.c
+@@ -4,6 +4,7 @@
+  BlastEm is free software distributed under the terms of the GNU General Public License version 3 or greater. See COPYING for full license text.
+ */
+ #include "vdp.h"
++#include "md_instr.h"
+ #include "blastem.h"
+ #include <stdlib.h>
+ #include <string.h>
+@@ -926,6 +927,58 @@ static uint8_t is_active(vdp_context *context)
+ 	return context->state != INACTIVE && (context->regs[REG_MODE_2] & BIT_DISP_EN) != 0;
+ }
+ 
++static void md_instr_frame_report(vdp_context *context)
++{
++	FILE *log = md_instr_log();
++	if (!log) {
++		return;
++	}
++	uint8_t h40 = (context->regs[REG_MODE_4] & BIT_H40) != 0;
++	uint32_t max_frame = h40 ? MAX_SPRITES_FRAME : MAX_SPRITES_FRAME_H32;
++	uint32_t max_line = h40 ? 20 : 16, max_pix = h40 ? 320 : 256;
++	uint32_t lines = context->inactive_start;
++	uint8_t spr[256] = {0};
++	uint16_t pix[256] = {0};
++	uint32_t sat = mode5_sat_address(context);
++	uint32_t index = 0, listed = 0;
++	uint8_t seen[128] = {0};
++	if (context->regs[REG_MODE_2] & BIT_MODE_5) {
++		do {
++			if (index >= max_frame || seen[index]) {
++				break;
++			}
++			seen[index] = 1;
++			listed++;
++			uint16_t ca = index * 4;
++			uint16_t y = ((context->sat_cache[ca] & 0x3) << 8 | context->sat_cache[ca+1]) & 0x1FF;
++			uint8_t size = context->sat_cache[ca+2];
++			uint32_t height = ((size & 0x3) + 1) * 8, width = (((size >> 2) & 0x3) + 1) * 8;
++			for (uint32_t line = 0; line < lines && line < 256; line++) {
++				uint32_t sl = line + 128;
++				if (y <= sl && sl < y + height) {
++					spr[line]++;
++					pix[line] += width;
++				}
++			}
++			index = context->sat_cache[ca+3] & 0x7F;
++		} while (index);
++	}
++	(void)sat;
++	uint32_t spr_max = 0, pix_max = 0, spr_over = 0, pix_over = 0;
++	for (uint32_t line = 0; line < lines && line < 256; line++) {
++		if (spr[line] > spr_max) spr_max = spr[line];
++		if (pix[line] > pix_max) pix_max = pix[line];
++		if (spr[line] > max_line) spr_over++;
++		if (pix[line] > max_pix) pix_over++;
++	}
++	md_instr_dma *d = &md_instr_dma_frame;
++	fprintf(log, "FRAME f=%u dma_vram=%u dma_cram=%u dma_vsram=%u dma_fill=%u dma_copy=%u dma_active=%u"
++		" sprites=%u spr_max=%u pix_max=%u spr_over_lines=%u pix_over_lines=%u\n",
++		context->frame, d->dma68k_vram, d->dma68k_cram, d->dma68k_vsram, d->dma_fill, d->dma_copy, d->dma_active,
++		listed, spr_max, pix_max, spr_over, pix_over);
++	memset(d, 0, sizeof(*d));
++}
++
+ static void scan_sprite_table(uint32_t line, vdp_context * context)
+ {
+ 	if (context->sprite_index && 
+@@ -1148,6 +1201,25 @@ static void read_sprite_x_mode4(vdp_context * context)
+ 
+ static void vdp_advance_dma(vdp_context * context)
+ {
++	if (md_instr_log()) {
++		uint32_t bytes;
++		switch (context->regs[REG_DMASRC_H] & 0xC0)
++		{
++		case 0x80: bytes = 1; md_instr_dma_frame.dma_fill += 1; break;
++		case 0xC0: bytes = 1; md_instr_dma_frame.dma_copy += 1; break;
++		default:
++			bytes = 2;
++			switch (context->cd & 0xF)
++			{
++			case 3: md_instr_dma_frame.dma68k_cram += 2; break;
++			case 5: md_instr_dma_frame.dma68k_vsram += 2; break;
++			default: md_instr_dma_frame.dma68k_vram += 2; break;
++			}
++		}
++		if (context->state != INACTIVE && (context->regs[REG_MODE_2] & BIT_DISP_EN)) {
++			md_instr_dma_frame.dma_active += bytes;
++		}
++	}
+ 	context->regs[REG_DMASRC_L] += 1;
+ 	if (!context->regs[REG_DMASRC_L]) {
+ 		context->regs[REG_DMASRC_M] += 1;
+@@ -3103,6 +3175,7 @@ static void advance_output_line(vdp_context *context)
+ 			context->fb = NULL;
+ 		}
+ 		vdp_update_per_frame_debug(context);
++		md_instr_frame_report(context);
+ 		if (headless && getenv("BLASTEM_DUMP_DIR")) {
+ 			const char *ev = getenv("BLASTEM_DUMP_EVERY");
+ 			uint32_t every = ev ? atoi(ev) : 60;
+-- 
+2.43.0
+

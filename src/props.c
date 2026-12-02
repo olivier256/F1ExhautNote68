@@ -1,6 +1,7 @@
-/* Objets du bord de la route : des palmiers, en tailles précalculées.
+/* Objets du bord de la route : pneus, panneaux et palmiers, en tailles
+   précalculées.
 
-   Toutes les tailles du palmier tiennent en VRAM, chargées au démarrage :
+   Toutes les tailles des trois types tiennent en VRAM, chargées au démarrage :
    aucun transfert de tiles par image. À chaque image, pour chaque objet
    visible (du plus proche au plus lointain, pour qu'il passe devant) :
    - sa ligne d'écran et son échelle par la table road_v16 (pas de
@@ -53,19 +54,23 @@ static u16 seg_ahead(u16 oseg, u16 cseg)
     return oseg >= cseg ? oseg - cseg : oseg + track_count - cseg;
 }
 
-static void prop_draw(u16 v16, s16 kx)
+static void prop_draw(u16 v16, s16 kx, const PropType *type)
 {
-    const u16 tw16 = v16 >> 1;  /* largeur voulue, 1/16 de pixel */
+    const u16 tw16 = (u16)(((u32)v16 * type->kw) >> 12); /* largeur voulue, 1/16 px */
     const u16 line = v16 >> 4;
     u16 k, step, wk, n;
     s32 left, top;
     const PropPiece *pc;
-    s16 cx = (s16)(160 + road_shift[line] + (s16)(((s32)kx * (s16)v16) >> 16));
+    s16 cx;
+    if ((tw16 >> 4) > type->max_w) {
+        return;                 /* plus grand que la plus grande taille */
+    }
+    cx = (s16)(160 + road_shift[line] + (s16)(((s32)kx * (s16)v16) >> 16));
 #if PROP_SLICES
-    k = prop_size_above[tw16 >> 4];
+    k = prop_size_above[type->sel + (tw16 >> 4)];
     step = (u16)(((u32)tw16 * prop_step_k[k]) >> 8);
 #else
-    k = prop_size_nearest[tw16 >> 4];
+    k = prop_size_nearest[type->sel + (tw16 >> 4)];
     step = PROP_COL * 256;
 #endif
     wk = prop_size_w[k];
@@ -113,7 +118,7 @@ void props_update(const RoadPos *p)
         if (d4 > 0) {
             u16 v16 = road_v16[d4];
             if (v16 < (ROAD_LINES - 1) * 16) {
-                prop_draw(v16, track_object_kx[i]);
+                prop_draw(v16, track_object_kx[i], prop_types + track_object_type[i]);
             }
         }
         if (++i == count) {

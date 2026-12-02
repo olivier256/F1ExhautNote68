@@ -1,4 +1,5 @@
-/* Objets du bord de la route : tailles précalculées et tranches. */
+/* Objets du bord de la route (pneus, panneaux, palmiers) : tailles
+   précalculées et tranches. */
 #ifndef PROPS_H
 #define PROPS_H
 
@@ -14,12 +15,21 @@ typedef struct {
     u16 tile;
 } PropPiece;
 
+/* Un type d'objet : largeur affichée en 1/16 de pixel = (v16 x kw) >> 12 ;
+   largeur maximale (plus grande taille précalculée, au-delà l'objet n'est
+   pas affiché) ; début de ses entrées dans les tables de choix de taille,
+   indexées par la largeur affichée en pixels. */
+typedef struct {
+    u16 kw, max_w, sel;
+} PropType;
+
 /* Données produites par tools/props.py. */
-extern const u16 prop_col, prop_size_count, prop_tile_count;
+extern const u16 prop_tile_count;
 extern const u16 prop_palette[16];
+extern const PropType prop_types[];
 extern const u8 prop_size_w[], prop_size_h[];
 extern const u16 prop_step_k[];
-extern const u8 prop_size_above[65], prop_size_nearest[65];
+extern const u8 prop_size_above[], prop_size_nearest[];
 extern const u16 prop_piece_first[];
 extern const PropPiece prop_pieces[];
 extern const u32 prop_tiles[];
@@ -30,6 +40,7 @@ extern const u32 prop_tiles[];
 extern const u16 track_object_count;
 extern const u16 track_object_seg[];
 extern const s16 track_object_kx[];   /* écart latéral x 65536 / 10240 */
+extern const u8 track_object_type[];
 #define PROP_D4_MAX 3072                /* 48 segments */
 extern const u16 road_v16[PROP_D4_MAX];
 

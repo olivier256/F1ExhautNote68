@@ -7,8 +7,8 @@ puis revient à 0 pendant SORTIE (en cosinus). Le dénivelé est ignoré pour
 l'instant.
 
 Lignes 'object TYPE X PREMIER DERNIER PAS' : un objet tous les PAS
-segments, à l'écart X du centre de la route. Seuls les palmiers sont lus
-pour l'instant.
+segments, à l'écart X du centre de la route. Types, dans l'ordre de
+tools/props.py : tires, billboard, palm.
 
 Sortie, un mot par segment, track_seg[] :
   bits 15 à 1 : courbure x CURVE_SCALE (signée, paire) ;
@@ -22,14 +22,16 @@ import math
 import sys
 
 CURVE_SCALE = 1024
+TYPES = ["tires", "billboard", "palm"]
 RUMBLE = 3
 
 curves, objects = [], []
 for line in open(sys.argv[1]):
     f = line.split()
-    if f and f[0] == "object" and f[1] == "palm":
+    if f and f[0] == "object":
+        kind = TYPES.index(f[1])
         x, first, last, step = int(f[2]), int(f[3]), int(f[4]), int(f[5])
-        objects += [(s, x) for s in range(first, last + 1, step)]
+        objects += [(s, x, kind) for s in range(first, last + 1, step)]
     if not f or f[0] != "road":
         continue
     entree, tenue, sortie, courbe = int(f[1]), int(f[2]), int(f[3]), float(f[4])
@@ -53,6 +55,7 @@ out.write("};\n")
 objects.sort()
 out.write("\n/* Objets, par segment croissant ; kx = écart x 65536 / 10240. */\n")
 out.write("const u16 track_object_count = %d;\n" % len(objects))
-out.write("const u16 track_object_seg[] = { %s };\n" % ", ".join(str(s) for s, x in objects))
-out.write("const s16 track_object_kx[] = { %s };\n" % ", ".join(str(round(x * 65536 / 10240)) for s, x in objects))
+out.write("const u16 track_object_seg[] = { %s };\n" % ", ".join(str(o[0]) for o in objects))
+out.write("const s16 track_object_kx[] = { %s };\n" % ", ".join(str(round(o[1] * 65536 / 10240)) for o in objects))
+out.write("const u8 track_object_type[] = { %s };\n" % ", ".join(str(o[2]) for o in objects))
 print("%s : %d segments, %d objets" % (sys.argv[2], n, len(objects)))

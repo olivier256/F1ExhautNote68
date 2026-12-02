@@ -16,11 +16,12 @@ Le projet fait suite à F1 Exhaust Note 32 (32X), dont il reprend les idées
 
 ## Aujourd'hui
 
-**La route et ses palmiers**, parcourus à vitesse fixe sur le circuit de
-F1 Exhaust Note 32 (`data/track.txt`, 1 062 segments ; le dénivelé et les
-objets autres que les palmiers n'y sont pas encore lus ; palmiers ramenés à
-900 unités du centre au lieu de 1 150, pour que leurs grandes tailles
-restent à l'écran).
+**La route et tous ses objets**, parcourus à vitesse fixe sur le circuit de
+F1 Exhaust Note 32 (`data/track.txt`, 1 062 segments, 182 objets : piles
+de pneus, panneaux, palmiers ; le dénivelé n'est pas encore lu). Écarts
+changés par rapport à F1EN32 : palmiers à 900 unités du centre au lieu de
+1 150 ; panneau de 1 024 × 512 au lieu de 1 536 × 768, pour que toutes ses
+tailles tiennent en VRAM.
 
 **La route.** Le plan B (128 × 32 cellules) contient deux routes droites et
 centrées, dessinées une fois pour toutes par `tools/road.py` : la version
@@ -30,31 +31,35 @@ version (bandes de 3 segments) et le décalage horizontal (virages : la
 pente cumule la courbure du segment vu, le décalage cumule la pente). La
 table de défilement (896 octets) part par DMA au VBlank suivant.
 
-**Les palmiers.** `tools/props.py` calcule le palmier à haute résolution et
-le réduit en 12 tailles (64, 51, 41… 6 pixels de large, × 0,8 à chaque
-taille), découpées en colonnes de `COL` pixels et rangées de 32. Toutes les
-tailles tiennent en VRAM (415 tiles, 13 Ko), chargées au démarrage : aucun
-transfert de tiles par image. Pour chaque palmier visible, `props_update`
-trouve sa ligne et son échelle par une table (sans division), sa position
-par le décalage de la route sur cette ligne, prend la plus petite taille au
-moins aussi large que voulu, et resserre colonnes et rangées pour tomber
-juste : les tranches. `SLICES=0` affiche la taille la plus proche telle
-quelle, comme les portages de l'époque.
+**Les objets.** `tools/props.py` reprend les dessins de F1EN32 et calcule,
+pour chaque type, des tailles de x 0,8 en x 0,8 depuis sa largeur en bas
+de l'écran (au plus 160 px) jusqu'à 6 px : 11 pour les pneus, 16 pour le
+panneau, 12 pour le palmier. Chaque taille est découpée en colonnes de
+`COL` pixels et rangées de 32. Toutes tiennent en VRAM (1 192 tiles sur
+1 262 libres), chargées au démarrage : aucun transfert de tiles par image.
+Pour chaque objet visible, `props_update` trouve sa ligne et son échelle
+par une table (sans division), sa position par le décalage de la route sur
+cette ligne, prend la plus petite taille au moins aussi large que voulu, et
+resserre colonnes et rangées pour tomber juste : les tranches. `SLICES=0`
+affiche la taille la plus proche telle quelle, comme les portages de
+l'époque. Un objet plus large que sa plus grande taille n'est pas affiché.
 
-Mesures (NTSC, 3 600 images, cycles 68000 par image) :
+**La limite des sprites**, mesurée sur un tour complet (5 700 images, NTSC) :
 
-| Variante                  | moyenne | max (part d'une image) | sprites/ligne (max) |
-|---------------------------|--------:|-----------------------:|--------------------:|
-| route seule               |  26 900 |          27 200 (21 %) |                   0 |
-| tailles seules (`SLICES=0`) | 36 300 |          43 000 (34 %) |                   7 |
-| tranches de 8 px          |  39 900 |          52 900 (41 %) |                  16 |
-| tranches de 16 px (défaut) |  37 800 |          44 900 (35 %) |                   8 |
-| tranches de 32 px         |  37 000 |          40 800 (32 %) |                   5 |
+| Variante | cycles 68000 moy. / max | sprites/image max | sprites/ligne max | images qui débordent |
+|---|---:|---:|---:|---:|
+| tailles seules (`SLICES=0`) | 46 400 / 67 200 (53 %) | 44 | 22 | 2 (0,04 %) |
+| tranches de 8 px | 54 600 / 90 700 (71 %) | 77 | 46 | 714 (12,5 %) |
+| tranches de 16 px (défaut) | 50 400 / 74 900 (59 %) | 47 | 25 | 5 (0,1 %) |
+| tranches de 32 px | 48 200 / 65 900 (52 %) | 30 | 15 | 0 |
 
-Aucune ligne au-delà des limites du VDP. Les tranches de 16 px coûtent
-1 500 cycles de plus que les tailles seules en moyenne, et suppriment les
-sauts de taille. La boucle de la route reste la première candidate à
-l'assembleur (~190 cycles par ligne en C, 70 à 90 attendus).
+Une image « déborde » quand une ligne demande plus de 20 sprites ou 320
+points : le VDP abandonne alors les sprites les plus lointains de la
+ligne (des morceaux d'objets disparaissent). Les tranches de 8 px ne
+tiennent pas ; celles de 32 px tiennent partout, coûtent moins de temps
+que celles de 16, sans couture visible aux tailles affichées. La boucle
+de la route reste la première candidate à l'assembleur (~190 cycles par
+ligne en C, 70 à 90 attendus).
 
 ## Construire et lancer
 
@@ -79,7 +84,7 @@ Pour BlastEm : SDL2, GLEW et `pkg-config` (Homebrew sur macOS ;
 blastem/build.sh   # une fois : BlastEm v1.0.0 + patches, dans blastem/src
 make               # build/f1en68.bin
 make run           # BlastEm sans affichage, NTSC, 120 images, mesures et captures
-make run FRAMES=600 DUMP_EVERY=30
+make run FRAMES=5700 DUMP_EVERY=0      # un tour complet
 make clean && make COL=8 SLICES=1    # variantes des palmiers
 blastem/blastem -r U build/f1en68.bin   # avec la fenêtre, en NTSC
 ```
@@ -88,9 +93,9 @@ blastem/blastem -r U build/f1en68.bin   # avec la fenêtre, en NTSC
 les `DUMP_EVERY` images (PPM et PNG), et affiche un résumé :
 
 ```
-travail 68000 par image : moyenne 37776 cycles, max 44870 (35.1 % d'une image), min 33983
-DMA par image (max) : VRAM 1048, CRAM 0, VSRAM 0, remplissage 0, copie 0 ; pendant l'affichage 0 octets
-sprites (max) : 19 listés, 8 par ligne, 128 points par ligne ; lignes en surnombre : 0 (sprites), 0 (points)
+travail 68000 par image : moyenne 50419 cycles, max 74925 (58.6 % d'une image), min 34079
+DMA par image (max) : VRAM 1170, CRAM 0, VSRAM 0, remplissage 0, copie 0 ; pendant l'affichage 0 octets
+sprites (max) : 47 listés, 25 par ligne, 304 points par ligne ; lignes en surnombre : 4 (sprites), 0 (points)
 ```
 
 ## Le C pour 68000
@@ -136,9 +141,9 @@ et sur macOS.
 | `src/road.c`, `road.h` | la route : plan B, défilement ligne par ligne         |
 | `data/track.txt`      | le circuit (format de F1 Exhaust Note 32)              |
 | `tools/road.py`       | route en perspective : tiles, plan B, distances (C)    |
-| `src/props.c`, `props.h` | palmiers : tailles précalculées, tranches, sprites  |
+| `src/props.c`, `props.h` | objets : tailles précalculées, tranches, sprites    |
 | `tools/track.py`      | circuit vers C : courbure, bandes, objets              |
-| `tools/props.py`      | palmier en 12 tailles, découpé en morceaux de sprites  |
+| `tools/props.py`      | objets en tailles réduites, découpés en sprites        |
 | `tools/checksum.py`   | taille de la ROM et somme de contrôle de l'en-tête     |
 | `tools/mdlog.py`      | résumé du journal de mesures                           |
 | `tools/ppm2png.py`    | captures PPM vers PNG, sans dépendance                 |

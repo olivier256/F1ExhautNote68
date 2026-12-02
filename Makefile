@@ -21,12 +21,23 @@ BLASTEM ?= blastem/blastem
 FRAMES  ?= 120
 DUMP_EVERY ?= 60
 
-OBJS := build/crt0.o build/main.o
+OBJS := build/crt0.o build/main.o build/road.o build/road_data.o build/track_data.o
+HEADERS := src/md.h src/road.h
 
 all: build/f1en68.bin
 
-build/%.o: src/%.c src/md.h | build
+build/%.o: src/%.c $(HEADERS) | build
 	$(CC) $(CFLAGS) -c $< -o $@
+
+# Données produites à la compilation
+build/road_data.c: tools/road.py | build
+	python3 tools/road.py $@
+
+build/track_data.c: tools/track.py data/track.txt | build
+	python3 tools/track.py data/track.txt $@
+
+build/%_data.o: build/%_data.c src/md.h
+	$(CC) $(CFLAGS) -Isrc -c $< -o $@
 
 build/%.o: src/%.s | build
 	$(CC) -m68000 -c $< -o $@

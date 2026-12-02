@@ -16,10 +16,26 @@ Le projet fait suite à F1 Exhaust Note 32 (32X), dont il reprend les idées
 
 ## Aujourd'hui
 
-Une ROM minimale qui valide la chaîne : démarrage (vecteurs, en-tête,
-TMSS), VDP en H40, quatre sprites de 16 × 16 qui rebondissent, table des
-sprites préparée en RAM et transférée par DMA à chaque VBlank, marqueurs de
-mesure autour du travail de chaque image.
+**La route**, parcourue à vitesse fixe sur le circuit de F1 Exhaust Note 32
+(`data/track.txt`, 1 062 segments ; le dénivelé et les objets n'y sont pas
+encore lus).
+
+- Le plan B (128 × 32 cellules) contient deux routes droites et centrées,
+  dessinées une fois pour toutes par `tools/road.py` : la version claire
+  (pixels 0 à 511) et la sombre (512 à 1023). Retournement horizontal et
+  grandes zones unies : 66 tiles en tout, 2 Ko de VRAM.
+- Chaque ligne sous l'horizon (ligne 96) montre la route à une distance
+  fixe. À chaque image, `road_update` choisit pour chaque ligne la version
+  (bandes de 3 segments) et le décalage horizontal (virages : la pente
+  cumule la courbure du segment vu, le décalage cumule la pente). La table
+  de défilement (896 octets) part par DMA au VBlank suivant.
+- Projection de F1 Exhaust Note 32 : caméra à 640 unités, focale 128,
+  demi-largeur de route 768, soit 1,2 pixel de demi-largeur par ligne.
+
+Mesures (NTSC, 1 200 images) : **26 900 cycles 68000 par image (21 %)**, dont
+environ 2 300 pour le DMA. La boucle par ligne coûte encore ~190 cycles en
+C ; en assembleur, elle descendrait vers 70 à 90 : première candidate,
+quand le budget des sprites sera connu.
 
 ## Construire et lancer
 
@@ -52,9 +68,9 @@ blastem/blastem -r U build/f1en68.bin   # avec la fenêtre, en NTSC
 les `DUMP_EVERY` images (PPM et PNG), et affiche un résumé :
 
 ```
-travail 68000 par image : moyenne 1284 cycles, max 1296 (1.0 % d'une image), min 1280
-DMA par image (max) : VRAM 32, CRAM 0, VSRAM 0, remplissage 0, copie 0 ; pendant l'affichage 0 octets
-sprites (max) : 4 listés, 3 par ligne, 48 points par ligne ; lignes en surnombre : 0 (sprites), 0 (points)
+travail 68000 par image : moyenne 26899 cycles, max 27203 (21.3 % d'une image), min 26698
+DMA par image (max) : VRAM 896, CRAM 0, VSRAM 0, remplissage 0, copie 0 ; pendant l'affichage 0 octets
+sprites (max) : 1 listés, 0 par ligne, 0 points par ligne ; lignes en surnombre : 0 (sprites), 0 (points)
 ```
 
 ## Le C pour 68000
@@ -96,7 +112,11 @@ et sur macOS.
 | `src/crt0.s`          | vecteurs, en-tête, TMSS, .data/.bss, VBlank vers `vint()` |
 | `src/md.ld`           | carte mémoire : ROM en 000000, RAM en FF0000            |
 | `src/md.h`            | types, ports du VDP, commandes, carte VRAM, `MD_MARK`   |
-| `src/main.c`          | la ROM minimale                                        |
+| `src/main.c`          | initialisation du VDP, boucle d'image                  |
+| `src/road.c`, `road.h` | la route : plan B, défilement ligne par ligne         |
+| `data/track.txt`      | le circuit (format de F1 Exhaust Note 32)              |
+| `tools/road.py`       | route en perspective : tiles, plan B, distances (C)    |
+| `tools/track.py`      | circuit vers C : courbure et bandes par segment        |
 | `tools/checksum.py`   | taille de la ROM et somme de contrôle de l'en-tête     |
 | `tools/mdlog.py`      | résumé du journal de mesures                           |
 | `tools/ppm2png.py`    | captures PPM vers PNG, sans dépendance                 |

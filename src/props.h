@@ -42,7 +42,7 @@ extern const u16 track_object_seg[];
 extern const s16 track_object_kx[];   /* écart latéral x 65536 / 10240 */
 extern const u8 track_object_type[];
 #define PROP_D4_MAX 3072                /* 48 segments */
-extern const u16 road_v16[PROP_D4_MAX];
+/* road_v16[PROP_D4_MAX] : voir road.h */
 
 /* Table des sprites, préparée en RAM. */
 #define SPRITES_MAX 80

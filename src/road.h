@@ -14,6 +14,9 @@ extern const u16 road_plane[];
 extern const u16 road_z4[ROAD_LINES];
 extern const u16 track_count;
 extern const s16 track_seg[]; /* courbure (bits 15-1), segment sombre (bit 0) */
+extern const u16 road_kl[ROAD_LINES];
+extern const s16 road_recip[ROAD_LINES + 1];
+extern const u16 road_v16[];
 
 /* Table de défilement horizontal (mode ligne par ligne) : pour chaque
    ligne d'écran, le mot du plan A puis celui du plan B. */

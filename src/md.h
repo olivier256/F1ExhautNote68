@@ -15,6 +15,24 @@ typedef signed long s32;
 #define VDP_CTRL (*(volatile u16 *)0xC00004)
 #define VDP_CTRL32 (*(volatile u32 *)0xC00004)
 
+/* Multiplications 16 x 16 -> 32 bits, en une instruction (muls.w, mulu.w :
+   38 à 70 cycles). Écrites à la main : GCC ne reconnaît pas toujours un
+   produit 16 bits, et appellerait alors __mulsi3 (absent : l'édition de
+   liens échoue). */
+static inline s32 muls16(s16 a, s16 b)
+{
+    s32 r = a;
+    __asm__("muls.w %1, %0" : "+d"(r) : "dmi"(b) : "cc");
+    return r;
+}
+
+static inline u32 mulu16(u16 a, u16 b)
+{
+    u32 r = a;
+    __asm__("mulu.w %1, %0" : "+d"(r) : "dmi"(b) : "cc");
+    return r;
+}
+
 /* Registre VDP n (0 à 23). */
 #define VDP_REG(n, v) (VDP_CTRL = (u16)(0x8000 | ((n) << 8) | ((v) & 0xFF)))
 

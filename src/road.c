@@ -3,15 +3,19 @@
    Le plan B (128 x 32 cellules) contient deux routes droites et centrées,
    dessinées une fois pour toutes par tools/road.py : la version claire en
    pixels 0 à 511, la sombre en 512 à 1023. Chaque ligne d'écran sous
-   l'horizon montre la route à une distance fixe (road_z4). À chaque image,
-   le moteur choisit pour chaque ligne :
-   - la version, d'après le segment vu à cette distance (bit 0 de
-     track_seg) ;
-   - le décalage horizontal, d'après les virages : en remontant l'écran,
-     la pente dx cumule la courbure du segment vu, et le décalage cumule
-     dx (méthode classique des jeux pseudo-3D, sans multiplication).
-   Pente et décalage sont en 1/65536 de pixel : le décalage en pixels est
-   le mot haut (un swap). Aucune division, aucune multiplication. */
+   l'horizon montre la route à une distance fixe. À chaque image, le moteur
+   choisit pour chaque ligne la version (bande claire ou sombre du segment
+   vu) et le décalage horizontal (virages).
+
+   Virages (modèle de F1 Exhaust Note 32) : on suit les segments devant la
+   caméra ; la pente latérale de la route cumule la courbure de chaque
+   segment, et l'écart latéral cumule la pente. L'écart du début de chaque
+   segment est projeté sur sa ligne d'écran (écart x hauteur au-dessus de
+   l'horizon / 640) ; entre deux débuts de segment, les lignes sont
+   interpolées linéairement. Devant la caméra, la route reste droite ; elle
+   tourne en s'éloignant.
+   Par segment : deux multiplications 16 x 16 ; par ligne : une addition.
+   Aucune division. */
 #include "road.h"
 
 u16 road_hscroll[224 * 2];
@@ -62,44 +66,79 @@ void road_advance(RoadPos *p, u16 speed4)
     }
 }
 
-void road_update(const RoadPos *p)
+#define SEGMENTS_AHEAD 47      /* segments projetés (table road_v16 : 48 segments) */
+#define S16_MAX (SHIFT_MAX * 16)
+
+/* Remplit les lignes L = from à to + 1 (from > to), de s16 en ajoutant
+   slope (1/16 de pixel par ligne), dans la version base. */
+static inline __attribute__((always_inline)) s16 fill(s16 from, s16 to, s16 s16v, s16 slope, u16 base)
 {
-    /* On remonte l'écran (distances croissantes) en suivant le segment vu :
-       limit est la distance, en quarts d'unité depuis la caméra, où commence
-       le segment suivant. Près du bas, un segment couvre beaucoup de
-       lignes : on ne change de segment qu'en franchissant sa limite. */
-    const u16 *z = road_z4 + ROAD_LINES - 1;
-    u16 *h = road_hscroll + 223 * 2 + 1;  /* mot du plan B, ligne 223 */
-    s16 *rs = road_shift + ROAD_LINES - 1;
-    const s16 *end = track_seg + track_count;
-    const s16 *t = track_seg + p->segment;
-    u16 limit = 64 - p->frac;
-    s32 dx = 0, x = 0;
-    s16 e = *t, i;
-    /* Mot de défilement d'une route centrée, dans la version du segment. */
-    u16 base = (u16)(160 - ROAD_CENTER - ((e & 1) ? DARK_OFFSET : 0));
-    for (i = ROAD_LINES; i--; ) {
-        s16 sh;
-        if (*z >= limit) {
-            /* Vers l'horizon, une ligne peut sauter plusieurs segments. */
-            u16 k = ((u16)(*z - limit) >> 6) + 1;
-            limit += k << 6;
-            t += k;
-            if (t >= end) {
-                t -= track_count;
-            }
-            e = *t;
-            base = (u16)(160 - ROAD_CENTER - ((e & 1) ? DARK_OFFSET : 0));
-        }
-        z--;
-        dx += e;
-        x += dx;
-        sh = (s16)(x >> 16);
-        if ((u16)(sh + SHIFT_MAX) > 2 * SHIFT_MAX) {
-            sh = sh < 0 ? -SHIFT_MAX : SHIFT_MAX;
-        }
+    u16 *h = road_hscroll + (ROAD_HORIZON + from) * 2 + 1;
+    s16 *rs = road_shift + from;
+    s16 i;
+    /* Pas de bornage par ligne : les deux extrémités sont bornées à
+       SHIFT_MAX, et l'interpolation reste entre elles, à l'arrondi de la
+       pente près (quelques pixels, loin de la route voisine du plan). */
+    for (i = from - to; i; i--) {
+        s16 sh = s16v >> 4;
         *rs-- = sh;
         *h = (base + (u16)sh) & 0x3FF;
         h -= 2;
+        s16v += slope;
     }
+    return s16v;
+}
+
+static u16 version(s16 e)
+{
+    return (u16)(160 - ROAD_CENTER - ((e & 1) ? DARK_OFFSET : 0));
+}
+
+void road_update(const RoadPos *p)
+{
+    const s16 *end = track_seg + track_count;
+    const s16 *t = track_seg + p->segment;
+    const u16 g = 64 - p->frac;     /* reste du segment de la caméra, en quarts d'unité */
+    s16 e = *t, c = e >> 1;
+    s16 lcur = ROAD_LINES - 1;      /* prochaine ligne à remplir */
+    s16 scur = 0;                   /* son décalage, 1/16 de pixel */
+    s16 slope = 0;
+    s32 x, dx;
+    u16 k, d4 = g;
+    /* Fin du segment de la caméra : la route y a dévié de c x g² / 2 et
+       pris la pente c x g (g en segments ; écart en 1/16 d'unité). */
+    dx = (s16)(muls16(c, (s16)g) >> 6);                 /* c x g/64 */
+    x = muls16((s16)dx, (s16)g) >> 7;                   /* c x (g/64)² / 2 */
+    for (k = 0; k < SEGMENTS_AHEAD; k++) {
+        /* Début du segment k + 1 de la caméra : sa ligne. On ne le projette
+           que s'il tombe sur une nouvelle ligne (vers l'horizon, plusieurs
+           segments partagent une ligne). */
+        s16 lb = (s16)(road_v16[d4] >> 4);
+        if (lb < lcur) {
+            s32 xw = x >> 4;
+            s32 proj;
+            s16 sb, n = lcur - lb;
+            if (xw > 32767) xw = 32767; else if (xw < -32767) xw = -32767;
+            proj = muls16((s16)xw, (s16)road_kl[lb]) >> 8;
+            sb = proj > S16_MAX ? S16_MAX : (proj < -S16_MAX ? -S16_MAX : (s16)proj);
+            slope = (s16)(muls16(sb - scur, road_recip[n]) >> 15);
+            fill(lcur, lb, scur, slope, version(e));
+            lcur = lb;
+            scur = sb;
+        }
+        /* Segment suivant. */
+        if (++t == end) {
+            t = track_seg;
+        }
+        e = *t;
+        c = e >> 1;
+        x += dx + (c >> 1);
+        dx += c;
+        d4 += 64;
+    }
+    /* Au-delà des segments projetés, jusqu'à l'horizon (quelques lignes) :
+       de l'herbe seule. Le défilement montre le plan autour du pixel 512,
+       entre les deux routes (étroites si près de l'horizon). Un décor sur
+       le plan A couvrira cette bande. */
+    fill(lcur, -1, 0, 0, (u16)(160 - 2 * ROAD_CENTER));
 }

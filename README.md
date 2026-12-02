@@ -27,9 +27,16 @@ tailles tiennent en VRAM.
 centrées, dessinées une fois pour toutes par `tools/road.py` : la version
 claire (pixels 0 à 511) et la sombre (512 à 1023), 66 tiles en tout. À
 chaque image, `road_update` choisit pour chaque ligne sous l'horizon la
-version (bandes de 3 segments) et le décalage horizontal (virages : la
-pente cumule la courbure du segment vu, le décalage cumule la pente). La
-table de défilement (896 octets) part par DMA au VBlank suivant.
+version (bande claire ou sombre du segment vu) et le décalage horizontal.
+Virages, sur le modèle de F1 Exhaust Note 32 : on suit les 48 segments
+devant la caméra ; la pente latérale cumule la courbure de chaque segment,
+l'écart latéral cumule la pente ; l'écart du début de chaque segment est
+projeté sur sa ligne (écart × hauteur au-dessus de l'horizon / 640), et
+les lignes entre deux débuts de segment sont interpolées. Devant la
+caméra, la route reste droite ; elle tourne en s'éloignant. Au-delà de 48
+segments (les 7 lignes sous l'horizon), de l'herbe seule, en attendant un
+décor sur le plan A. La table de défilement (896 octets) part par DMA au
+VBlank suivant.
 
 **Les objets.** `tools/props.py` reprend les dessins de F1EN32 et calcule,
 pour chaque type, des tailles de x 0,8 en x 0,8 depuis sa largeur en bas
@@ -48,18 +55,20 @@ l'époque. Un objet plus large que sa plus grande taille n'est pas affiché.
 
 | Variante | cycles 68000 moy. / max | sprites/image max | sprites/ligne max | images qui débordent |
 |---|---:|---:|---:|---:|
-| tailles seules (`SLICES=0`) | 46 400 / 67 200 (53 %) | 44 | 22 | 2 (0,04 %) |
-| tranches de 8 px | 54 600 / 90 700 (71 %) | 77 | 46 | 714 (12,5 %) |
-| tranches de 16 px (défaut) | 50 400 / 74 900 (59 %) | 47 | 25 | 5 (0,1 %) |
-| tranches de 32 px | 48 200 / 65 900 (52 %) | 30 | 15 | 0 |
+| tailles seules (`SLICES=0`) | 56 000 / 76 300 (60 %) | 44 | 22 | 5 (0,1 %) |
+| tranches de 8 px | 64 700 / 100 000 (78 %) | 77 | 50 | 897 (15,7 %) |
+| tranches de 16 px (défaut) | 60 100 / 84 000 (66 %) | 47 | 26 | 6 (0,1 %) |
+| tranches de 32 px | 57 800 / 75 300 (59 %) | 30 | 15 | 0 |
 
 Une image « déborde » quand une ligne demande plus de 20 sprites ou 320
 points : le VDP abandonne alors les sprites les plus lointains de la
 ligne (des morceaux d'objets disparaissent). Les tranches de 8 px ne
 tiennent pas ; celles de 32 px tiennent partout, coûtent moins de temps
-que celles de 16, sans couture visible aux tailles affichées. La boucle
-de la route reste la première candidate à l'assembleur (~190 cycles par
-ligne en C, 70 à 90 attendus).
+que celles de 16, sans couture visible aux tailles affichées.
+
+Où va le temps (défaut, moyenne par image) : route ~35 600 cycles, objets
+~28 000 (45 000 au pire), DMA ~3 000. La boucle de la route est la
+première candidate à l'assembleur.
 
 ## Construire et lancer
 
@@ -93,9 +102,9 @@ blastem/blastem -r U build/f1en68.bin   # avec la fenêtre, en NTSC
 les `DUMP_EVERY` images (PPM et PNG), et affiche un résumé :
 
 ```
-travail 68000 par image : moyenne 50419 cycles, max 74925 (58.6 % d'une image), min 34079
-DMA par image (max) : VRAM 1170, CRAM 0, VSRAM 0, remplissage 0, copie 0 ; pendant l'affichage 0 octets
-sprites (max) : 47 listés, 25 par ligne, 304 points par ligne ; lignes en surnombre : 4 (sprites), 0 (points)
+travail 68000 par image : moyenne 60132 cycles, max 84032 (65.6 % d'une image), min 43228
+DMA par image (max) : VRAM 1172, CRAM 0, VSRAM 0, remplissage 0, copie 0 ; pendant l'affichage 0 octets
+sprites (max) : 47 listés, 26 par ligne, 288 points par ligne ; lignes en surnombre : 4 (sprites), 0 (points)
 ```
 
 ## Le C pour 68000
@@ -136,7 +145,7 @@ et sur macOS.
 |-----------------------|--------------------------------------------------------|
 | `src/crt0.s`          | vecteurs, en-tête, TMSS, .data/.bss, VBlank vers `vint()` |
 | `src/md.ld`           | carte mémoire : ROM en 000000, RAM en FF0000            |
-| `src/md.h`            | types, ports du VDP, commandes, carte VRAM, `MD_MARK`   |
+| `src/md.h`            | types, `muls16`/`mulu16`, VDP, carte VRAM, `MD_MARK`    |
 | `src/main.c`          | initialisation du VDP, boucle d'image                  |
 | `src/road.c`, `road.h` | la route : plan B, défilement ligne par ligne         |
 | `data/track.txt`      | le circuit (format de F1 Exhaust Note 32)              |

@@ -92,6 +92,9 @@ def main():
         out.write("    " + ", ".join(str(v) for v in z4[i:i + 16]) + ",\n")
     out.write("};\n\n/* Hauteur au-dessus de l'horizon (1/16 de pixel) d'un point de la route\n   à la distance d4 (quarts d'unité) : 16 x 640 x 128 / (4 x d4). */\n")
     v16 = [16 * (ROAD_LINES - 1)] + [min(16 * (ROAD_LINES - 1), 16 * CAM_H * FOCAL // (4 * d)) for d in range(1, D4_MAX)]
+    out.write("/* Projection d'un écart latéral : px x 16 = (écart en unités x road_kl[L]) >> 8,\n   L = ligne - 96 ; et inverses pour l'interpolation : 32768 / n. */\n")
+    out.write("const u16 road_kl[%d] = { %s };\n" % (LINES, ", ".join(str(round(L * 256 * 16 / CAM_H)) for L in range(LINES))))
+    out.write("const s16 road_recip[%d] = { 0, %s };\n" % (LINES + 1, ", ".join(str(min(32767, 32768 // n)) for n in range(1, LINES + 1))))
     out.write("const u16 road_v16[%d] = {\n" % D4_MAX)
     for i in range(0, D4_MAX, 16):
         out.write("    " + ", ".join(str(v) for v in v16[i:i + 16]) + ",\n")

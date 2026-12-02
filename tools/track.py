@@ -11,17 +11,17 @@ segments, à l'écart X du centre de la route. Types, dans l'ordre de
 tools/props.py : tires, billboard, palm.
 
 Sortie, un mot par segment, track_seg[] :
-  bits 15 à 1 : courbure x CURVE_SCALE (signée, paire) ;
+  bits 15 à 1 : courbure, en 1/16 d'unité du monde par segment² : ce que
+                gagne, d'un segment au suivant, la pente latérale de la
+                route (COURBE x CURVE_K x 16, signée) ;
   bit 0       : 1 pour les segments sombres (bandes de RUMBLE segments).
-Le moteur ajoute le mot entier à la pente : le bit sombre y pèse 1/65536
-de pixel par ligne, invisible, et évite une seconde lecture.
 
 Usage : track.py data/track.txt sortie.c
 """
 import math
 import sys
 
-CURVE_SCALE = 1024
+CURVE_K = 8        # unités du monde par segment², pour une COURBE de 1
 TYPES = ["tires", "billboard", "palm"]
 RUMBLE = 3
 
@@ -43,7 +43,7 @@ for line in open(sys.argv[1]):
         p = (i + 1) / sortie
         curves.append(courbe * (1 + math.cos(math.pi * p)) / 2)
 
-values = [max(-16384, min(16383, round(c * CURVE_SCALE / 2))) * 2 for c in curves]
+values = [max(-16384, min(16383, round(c * CURVE_K * 16))) * 2 for c in curves]
 n = len(values)
 out = open(sys.argv[2], "w")
 out.write("/* Produit par tools/track.py depuis %s : ne pas modifier. */\n#include \"md.h\"\n\n" % sys.argv[1])

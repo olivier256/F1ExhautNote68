@@ -57,7 +57,7 @@ l'époque. Un objet plus large que sa plus grande taille n'est pas affiché.
 |---|---:|---:|---:|---:|
 | tailles seules (`SLICES=0`) | 56 000 / 76 300 (60 %) | 44 | 22 | 5 (0,1 %) |
 | tranches de 8 px | 64 700 / 100 000 (78 %) | 77 | 50 | 897 (15,7 %) |
-| tranches de 16 px (défaut) | 60 100 / 84 000 (66 %) | 47 | 26 | 6 (0,1 %) |
+| tranches de 16 px (défaut) | 64 100 / 88 100 (69 %) | 47 | 26 | 5 (0,1 %) |
 | tranches de 32 px | 57 800 / 75 300 (59 %) | 30 | 15 | 0 |
 
 Une image « déborde » quand une ligne demande plus de 20 sprites ou 320
@@ -66,8 +66,8 @@ ligne (des morceaux d'objets disparaissent). Les tranches de 8 px ne
 tiennent pas ; celles de 32 px tiennent partout, coûtent moins de temps
 que celles de 16, sans couture visible aux tailles affichées.
 
-Où va le temps (défaut, moyenne par image) : route ~35 600 cycles, objets
-~28 000 (45 000 au pire), DMA ~3 000. La boucle de la route est la
+Où va le temps (défaut, moyenne sur un tour) : route ~39 600 cycles, objets
+~21 700 (45 100 au pire), DMA ~2 900. La boucle de la route est la
 première candidate à l'assembleur.
 
 ## Construire et lancer
@@ -102,7 +102,7 @@ blastem/blastem -r U build/f1en68.bin   # avec la fenêtre, en NTSC
 les `DUMP_EVERY` images (PPM et PNG), et affiche un résumé :
 
 ```
-travail 68000 par image : moyenne 60132 cycles, max 84032 (65.6 % d'une image), min 43228
+travail 68000 par image : moyenne 64122 cycles, max 88128 (68.8 % d'une image), min 47082
 DMA par image (max) : VRAM 1172, CRAM 0, VSRAM 0, remplissage 0, copie 0 ; pendant l'affichage 0 octets
 sprites (max) : 47 listés, 26 par ligne, 288 points par ligne ; lignes en surnombre : 4 (sprites), 0 (points)
 ```

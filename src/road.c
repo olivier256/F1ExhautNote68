@@ -114,16 +114,20 @@ void road_update(const RoadPos *p)
            que s'il tombe sur une nouvelle ligne (vers l'horizon, plusieurs
            segments partagent une ligne). */
         s16 lb = (s16)(road_v16[d4] >> 4);
-        if (lb < lcur) {
+        /* Les débuts de segment sous l'écran (ligne bornée à 127) donnent le
+           décalage de départ de la ligne du bas : on les projette aussi. */
+        if (lb < lcur || lcur == ROAD_LINES - 1) {
             s32 xw = x >> 4;
             s32 proj;
-            s16 sb, n = lcur - lb;
+            s16 sb;
             if (xw > 32767) xw = 32767; else if (xw < -32767) xw = -32767;
             proj = muls16((s16)xw, (s16)road_kl[lb]) >> 8;
             sb = proj > S16_MAX ? S16_MAX : (proj < -S16_MAX ? -S16_MAX : (s16)proj);
-            slope = (s16)(muls16(sb - scur, road_recip[n]) >> 15);
-            fill(lcur, lb, scur, slope, version(e));
-            lcur = lb;
+            if (lb < lcur) {
+                slope = (s16)(muls16(sb - scur, road_recip[lcur - lb]) >> 15);
+                fill(lcur, lb, scur, slope, version(e));
+                lcur = lb;
+            }
             scur = sb;
         }
         /* Segment suivant. */

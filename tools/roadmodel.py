@@ -15,6 +15,7 @@ SHMAX = [512 - 160 - int(-(-road.half_width(L) // 1)) - 1 for L in range(road.RO
 
 
 WSHIFT = road.wshift()
+INTERP = 40                     # ROAD_INTERP de src/road.h
 
 
 def shifts(track, seg, frac):
@@ -22,15 +23,21 @@ def shifts(track, seg, frac):
     sh, dark, clamped = [0] * road.ROAD_LINES, [None] * road.ROAD_LINES, [False] * road.ROAD_LINES
     added = [0] * road.ROAD_LINES
     nxt, k = 256 - frac, 0
-    c0 = track.curve(seg)
+    def curve_at(k, f):
+        c = track.curve(seg + k)
+        return c + (((track.curve(seg + k + 1) - c) * f) >> 8)
+    pc = frac + (ZLINE[road.ROAD_LINES - 1] >> 1)
+    c0 = curve_at(pc >> 8, pc & 255)
     x, dx = 0x8000 + (c0 << 7) + (c0 << 5), c0 + (c0 >> 2)
-    cs = c0 << 13
+    cs = track.curve(seg) << 13
     for L in range(road.ROAD_LINES - 1, road.ROAD_LMIN - 1, -1):
         if ZLINE[L] >= nxt:
             while ZLINE[L] >= nxt:
                 nxt += 256
                 k += 1
             cs = track.curve(seg + k) << 13
+        if L < INTERP:
+            cs = curve_at(k, 256 - nxt + ZLINE[L]) << 13
         added[L] = cs >> WSHIFT[L]
         dx += added[L]
         x += dx

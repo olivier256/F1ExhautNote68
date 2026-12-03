@@ -22,6 +22,8 @@ out.write("/* Produit par tools/track.py depuis %s : ne pas modifier. */\n#inclu
 EXTRA = 160
 curve = [track.curve(i) for i in range(n + EXTRA)]
 dark = [track.dark(i) for i in range(n + EXTRA)]
+# road_update interpole entre deux segments voisins : écart sur 16 bits signés.
+assert all(abs(curve[i + 1] - curve[i]) <= 32767 for i in range(n + EXTRA - 1))
 out.write("const u16 track_count = %d;\n\nconst s16 track_curve[%d] = {\n" % (n, n + EXTRA))
 for i in range(0, n + EXTRA, 16):
     out.write("    " + ", ".join(str(v) for v in curve[i:i + 16]) + ",\n")

@@ -36,7 +36,12 @@ décalage et deux additions par ligne. Le poids de chaque ligne est choisi
 pour retrouver la projection exacte de F1 Exhaust Note 32 dans les virages
 modérés (sur l'ancien circuit : écart du centre médian 0 px, 1,3 px pour
 90 % des lignes) ; dans les épingles, l'écart grandit (sur le circuit
-actuel : 6,6 px pour 90 % des lignes, 25 px pour 99 %), sans cassure.
+actuel : 6,7 px pour 90 % des lignes, 23 px pour 99 %), sans cassure.
+Dans les 38 lignes du haut, la courbure est interpolée entre le segment vu
+et le suivant, et celle sous l'écran aussi : sans cela, un virage qui
+entre à l'horizon ou change sous la voiture faisait sauter la route d'une
+image à l'autre (jusqu'à 111 px d'accélération à l'écran ; 16 au plus
+désormais, 17 pour la projection exacte).
 
 **Les objets.** `tools/props.py` reprend les dessins de F1EN32 et calcule,
 pour chaque type, des tailles de x 0,8 en x 0,8 depuis sa largeur en bas
@@ -121,18 +126,22 @@ ROM a écrite dans le journal :
    seconde du centre sous 2 px plus la rotation due à la courbure, hors
    lignes bornées et lignes de l'horizon plus longues qu'un segment) ;
 3. pour information, l'écart du centre à la projection exacte de F1EN32
-   (`tools/roadref.py`, en flottants).
+   (`tools/roadref.py`, en flottants) ;
+4. **fluidité** : à chaque image du tour (pas seulement aux captures),
+   l'accélération de chaque ligne à l'écran, |x(t-1) - 2 x(t) + x(t+1)|,
+   reste sous 20 px.
 
 La pire capture fautive va dans `build/check/rapport/` (modèle, ROM,
 différences). `make check` reconstruit ensuite la ROM normale. État actuel
-(198 captures) : 0 pixel différent, 0 cassure ; écart à la projection
-exacte médian 0,1 px, 90 % 6,6 px, 99 % 25 px.
+(198 captures, 5 986 images) : 0 pixel différent, 0 cassure ; écart à la
+projection exacte médian 0,1 px, 90 % 6,7 px, 99 % 23 px ; accélération
+d'une ligne : 16 px au plus, 1 px pour 99 % des lignes.
 
 **Coût** (NTSC, un tour de 6 000 images, avec les objets) : route
-**30 600 cycles par image** (31 700 au pire) en assembleur (`src/road_asm.S` ; 39 600 en
-C, `make ROAD_ASM=0`), contre 50 200 pour le portage de F1EN32 (branche
+**35 600 cycles par image** (36 800 au pire) en assembleur (`src/road_asm.S` ;
+54 000 en C, `make ROAD_ASM=0`), contre 50 200 pour le portage de F1EN32 (branche
 `main`). Objets 17 600 en moyenne (45 000 au pire), DMA et avancée
-~3 000. Pire image : **79 000 cycles, 61,7 %**. La ROM passe de 256 à
+~3 000. Pire image : **84 000 cycles, 65,6 %**. La ROM passe de 256 à
 128 Ko (plus de tables par distance).
 
 L'assembleur calcule exactement la même table que le C : vérifié dans une

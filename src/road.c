@@ -79,6 +79,14 @@ void road_advance(RoadPos *p, u16 speed)
 /* Version C de road_update : la description du calcul. Avec ROAD_ASM = 1
    (défaut du Makefile), c'est src/road_asm.S, le même calcul en
    assembleur, qui est assemblé. */
+/* Courbure à la profondeur p (unités, depuis le début du segment de la
+   caméra), interpolée entre le segment vu et le suivant : elle varie sans
+   à-coup quand la caméra avance. */
+static inline __attribute__((always_inline)) s16 curve_at(const s16 *c, u16 f)
+{
+    return (s16)(c[0] + (muls16((s16)(c[1] - c[0]), (s16)f) >> 8));
+}
+
 void road_update(const RoadPos *p)
 {
     const s16 *curve = track_curve + p->segment;
@@ -89,12 +97,14 @@ void road_update(const RoadPos *p)
     s16 *rs = road_shift + ROAD_LINES;
     u16 next = ROAD_SEGMENT - p->frac;  /* profondeur du début du segment suivant */
     const u16 *e = road_wshift + ROAD_LINES;
-    const s16 c0 = *curve;
-    /* Sous l'écran, la courbure du segment de la caméra : x = c x F(128),
-       dx = c x (F(128) - F(129)) (voir plus haut), arrondis. */
+    /* Sous l'écran, la courbure entre la caméra et la ligne du bas (prise à
+       mi-chemin, interpolée) : x = c x F(128), dx = c x (F(128) - F(129))
+       (voir plus haut), arrondis. */
+    const u16 pc = p->frac + (road_zline[ROAD_LINES - 1] >> 1);
+    const s16 c0 = curve_at(curve + (pc >> 8), pc & 255);
     s32 x = 0x8000L + ((s32)c0 << 7) + ((s32)c0 << 5);    /* 16.16 */
     s32 dx = (s32)c0 + (c0 >> 2);
-    s32 cs = (s32)c0 << 13;
+    s32 cs = (s32)*curve << 13;
     s16 ofs = *dark ? DARK : LIGHT;
     s16 n;
     for (n = ROAD_LINES - ROAD_LMIN; n; n--) {
@@ -109,6 +119,11 @@ void road_update(const RoadPos *p)
             } while (zl >= next);
             cs = (s32)*curve << 13;
             ofs = *dark ? DARK : LIGHT;
+        }
+        if (n <= ROAD_INTERP - ROAD_LMIN) {
+            /* Lignes du haut (L < ROAD_INTERP) : un pixel y vaut beaucoup de
+               courbure ; elle est interpolée dans le segment. */
+            cs = (s32)curve_at(curve, (u16)(ROAD_SEGMENT - next + zl)) << 13;
         }
         dx += cs >> *--e;
         x += dx;

@@ -18,6 +18,10 @@ Trois vérifications :
    ligne, sauf aux lignes bornées et aux lignes
    L < SMOOTH_FROM : près de l'horizon, une ligne couvre plus d'un segment
    et la projection exacte elle-même y tourne de plusieurs pixels par ligne.
+4. Fluidité (sur le modèle, à chaque image du tour, pas seulement aux
+   captures) : d'une image à la suivante, une ligne ne doit pas changer
+   brusquement de vitesse. Pour chaque ligne visible, |x(t-1) - 2 x(t) +
+   x(t+1)| (accélération à l'écran, pixels) reste sous FLUID.
 3. Ressemblance avec la projection exacte (F1 Exhaust Note 32, roadref.py),
    pour information : écart du centre, ligne par ligne. La méthode ligne par
    ligne n'est pas une projection exacte : ces chiffres ne font pas échouer
@@ -37,6 +41,7 @@ import trackdef  # noqa: E402
 
 X0, Y0 = 13, 11          # zone active dans une capture BlastEm (H40)
 KINK = 2                 # pixels
+FLUID = 20               # pixels par image, par image
 SMOOTH_FROM = 18         # une ligne couvre moins d'un segment (256 unités)
 # Couleurs de la palette 0 telles que BlastEm les affiche
 CAPTURE_RGB = {(119, 174, 255): road.SKY, (49, 174, 49): road.GRASS,
@@ -117,7 +122,7 @@ def main():
                 # La courbure fait tourner la route de added / 65 536 pixel
                 # par ligne : au-delà, c'est une cassure.
                 k = abs(sh[L - 1] - 2 * sh[L] + sh[L + 1])
-                if k > KINK + abs(added[L]) / 65536:
+                if k > KINK + abs(added[L - 1]) / 65536:   # = dx(L - 1) - dx(L)
                     kinks.append((n, L, k))
         # Projection exacte : écart du centre, ligne par ligne
         ref_lines = roadref.lines(track, seg, frac)
@@ -139,6 +144,28 @@ def main():
         print("3. écart du centre à la projection exacte (pour information, %d lignes) : médian %.1f px,"
               " 90 %% : %.1f, 99 %% : %.1f, max %.1f" % (k, ratios[k // 2], ratios[9 * k // 10],
                                                       ratios[99 * k // 100], ratios[-1]))
+    # 4. Fluidité : toutes les images du journal, dans l'ordre
+    frames = sorted(pos)
+    acc, hist = [], []
+    for f in frames:
+        sh, _, cl, _ = roadmodel.shifts(track, *pos[f])
+        hist.append((f, sh, cl))
+        if len(hist) == 3:
+            (f0, a, ca), (f1, b, cb), (f2, c, cc) = hist
+            hist.pop(0)
+            if f2 - f0 != 2:
+                continue
+            for L in range(road.ROAD_LMIN, road.ROAD_LINES):
+                if ca[L] or cb[L] or cc[L] or max(abs(a[L]), abs(b[L]), abs(c[L])) > 160 + road.half_width(L):
+                    continue
+                acc.append((abs(a[L] - 2 * b[L] + c[L]), f1, L))
+    acc.sort(reverse=True)
+    jerky = [v for v in acc if v[0] > FLUID]
+    k = max(1, len(acc))
+    print("4. fluidité : %d images ; accélération d'une ligne à l'écran : max %d px (image %d, ligne %d),"
+          " 99 %% : %d, 99,9 %% : %d ; au-delà de %d px : %d"
+          % (len(frames), acc[0][0], acc[0][1], road.HORIZON + acc[0][2], acc[k // 100][0], acc[k // 1000][0],
+             FLUID, len(jerky)))
     if report and worst:
         os.makedirs(report, exist_ok=True)
         _, n, rows, exp = worst
@@ -149,7 +176,7 @@ def main():
                        + [RGB.get(c, (255, 0, 255)) for c in r] + [(0, 0, 0)] * 4
                        + [(255, 0, 0) if a != b else (40, 40, 40) for a, b in zip(exp[L], r)])
         roadref_png(os.path.join(report, "image_%05d.png" % n), out)
-    sys.exit(1 if bad_caps or kinks else 0)
+    sys.exit(1 if bad_caps or kinks or jerky else 0)
 
 
 def roadref_png(path, rows):

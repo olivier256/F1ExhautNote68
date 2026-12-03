@@ -8,6 +8,7 @@
 
 #define ROAD_HORIZON 96
 #define ROAD_LINES (224 - ROAD_HORIZON)
+#define ROAD_INTERP 40          /* lignes L < 40 : courbure interpolée dans le segment */
 #define ROAD_LMIN 2             /* lignes 96 + L, L < ROAD_LMIN : au-delà de 160 segments */
 #define ROAD_SEGMENT 256        /* longueur d'un segment, unités du monde */
 #define ROAD_DRAW_DISTANCE 160  /* segments projetés */

@@ -23,19 +23,18 @@ changés par rapport à F1EN32 : palmiers à 900 unités du centre au lieu de
 1 150 ; panneau de 1 024 × 512 au lieu de 1 536 × 768, pour que toutes ses
 tailles tiennent en VRAM.
 
-**La route** : la projection de `race/project.c` de F1 Exhaust Note 32
-(route plate pour l'instant), portée sur 68000 dans `src/road.c`. Le plan A
-contient la route claire (puis du transparent), le plan B la sombre (puis
-de l'herbe) : une seule copie de chaque route tous les 1 024 pixels. Pour
-chaque ligne sous l'horizon, le moteur calcule le centre de la route ; une
-ligne claire fait défiler A et B sur ce centre, une ligne sombre fait
-défiler A sur son transparent. Virages comme dans project.c : 160
-segments, glissement latéral cumulé, début de chaque segment projeté,
-lignes couvertes de bas en haut, centre interpolé. Adaptations au 68000 :
-tables par distance au lieu des divisions (hauteur en 1/128 de ligne,
-facteur de projection), produits 16 × 16, un bord n'est projeté que s'il
-sert, centre arrondi au pixel. Vérifié par `make check` : 1 pixel d'écart
-au plus avec le modèle, sur un tour complet.
+**La route** (branche `final_lap`) : calculée ligne par ligne, comme les
+jeux de l'époque (pages de Lou), dans `src/road.c`. Le plan B contient deux
+routes droites : la claire centrée sur le pixel 256, la sombre sur 768, de
+l'herbe autour ; le plan A reste libre pour la voiture du joueur. Chaque
+ligne d'écran a une profondeur fixe (table) ; de bas en haut, le segment vu
+à cette profondeur donne la courbure et la couleur de la ligne ; la
+courbure, pondérée par ligne, s'ajoute à la pente, la pente au décalage,
+et la ligne défile pour centrer sa route. Ni projection ni division : un
+décalage et deux additions par ligne. Le poids de chaque ligne est choisi
+pour retrouver la projection exacte de F1 Exhaust Note 32 : écart du centre
+médian 0 px, 1,3 px pour 90 % des lignes, 3,4 px pour 99 % (les plus gros
+écarts sur les trois lignes de l'horizon).
 
 **Les objets.** `tools/props.py` reprend les dessins de F1EN32 et calcule,
 pour chaque type, des tailles de x 0,8 en x 0,8 depuis sa largeur en bas
@@ -108,39 +107,37 @@ sprites (max) : 47 listés, 26 par ligne, 288 points par ligne ; lignes en surno
 
 ## Vérifier la route : `make check`
 
-`tools/roadref.py` est un rendu de référence de la route, en flottants,
-indépendant du code C : même circuit (`tools/trackdef.py`, partagé avec
-`tools/track.py`), projection exacte (écart latéral intégré segment par
-segment jusqu'à l'horizon), chaque ligne dessinée pixel par pixel.
 `make check` construit la ROM sans objets (`PROPS=0`), la fait tourner un
-tour (6 000 images) dans BlastEm, et `tools/roadcheck.py` compare chaque
-capture (une toutes les 30 images) à la référence, à la position que la
-ROM a écrite dans le journal : bords de la route ligne par ligne
-(tolérance 1 pixel) et bandes claires/sombres. Les trois pires captures
-vont dans `build/check/rapport/` (référence, ROM, différences). `make
-check` reconstruit ensuite la ROM normale.
+tour (6 000 images) dans BlastEm sans affichage, et `tools/roadcheck.py`
+examine chaque capture (une toutes les 30 images), à la position que la
+ROM a écrite dans le journal :
 
-Référence : le modèle de `race/project.c` de F1 Exhaust Note 32, en
-flottants. État actuel (198 captures, un tour) : **centre et largeur à 1
-pixel près sur toutes les lignes, bandes toutes justes** ; `make check`
-passe.
+1. **exactitude** : `tools/roadmodel.py` refait le calcul de `road_update`
+   en Python, avec les mêmes entiers, et dessine les lignes à partir des
+   tiles du plan B ; chaque pixel de la capture doit être identique ;
+2. **continuité** : pas de cassure du bord d'une ligne à l'autre (courbure
+   seconde du centre sous 2 px, hors lignes bornées et lignes de l'horizon
+   plus longues qu'un segment) ;
+3. pour information, l'écart du centre à la projection exacte de F1EN32
+   (`tools/roadref.py`, en flottants).
 
-**Coût** (NTSC, un tour réel de 6 000 images, avec les objets) : route
-**50 200 cycles par image en moyenne, 51 400 au pire** en assembleur
-(`src/road_asm.S` ; 66 000 en C, `make ROAD_ASM=0`), objets 19 300 en
-moyenne (45 000 au pire), DMA et avancée ~3 000. Pire image : **99 200
-cycles, 77,5 %** : 60 images/s tenues, sans DMA pendant l'affichage.
-Vers l'horizon (écart de hauteur entre bords < 256/128 de ligne, deux
-segments couverts sur trois), la pente se calcule par une table d'inverses
-(`road_recip`, 512 octets) et une multiplication au lieu d'une division.
-Un bord partagé par deux segments n'est projeté qu'une fois.
+La pire capture fautive va dans `build/check/rapport/` (modèle, ROM,
+différences). `make check` reconstruit ensuite la ROM normale. État actuel
+(198 captures) : 0 pixel différent, 0 cassure ; écart à la projection
+exacte médian 0 px, 90 % 1,3 px, 99 % 3,4 px.
 
-L'assembleur calcule exactement la même table de défilement que le C :
-vérifié dans une ROM de test qui appelle les deux à chaque image et compare
-les 448 mots de `road_hscroll` et les 128 de `road_shift`, sur un tour
-entier (6 438 positions, 1 062 segments) : aucun écart. (Comparer des
-captures des deux ROM à la même image ne marche pas : la ROM assembleur
-démarre une image plus tôt, elle a donc une position d'avance.)
+**Coût** (NTSC, un tour de 6 000 images, avec les objets) : route
+**30 600 cycles par image** en assembleur (`src/road_asm.S` ; 39 600 en
+C, `make ROAD_ASM=0`), contre 50 200 pour le portage de F1EN32 (branche
+`main`). Objets 19 300 en moyenne (45 000 au pire), DMA et avancée
+~3 000. Pire image : **79 000 cycles, 61,7 %**. La ROM passe de 256 à
+128 Ko (plus de tables par distance).
+
+L'assembleur calcule exactement la même table que le C : vérifié dans une
+ROM de test qui appelle les deux à chaque image et compare `road_hscroll`
+et `road_shift`, sur un tour entier (8 986 positions, 1 062 segments) :
+aucun écart. (Comparer des captures de deux ROM à la même image ne marche
+pas : selon sa durée de démarrage, une ROM peut avoir une image d'avance.)
 
 **Attention** : jusqu'au patch 0003 de BlastEm, une image comptait double
 en mode sans affichage. Les mesures « sur un tour » ci-dessus portent en
@@ -189,15 +186,16 @@ et sur macOS.
 | `src/md.ld`           | carte mémoire : ROM en 000000, RAM en FF0000            |
 | `src/md.h`            | types, `muls16`/`mulu16`, VDP, carte VRAM, `MD_MARK`    |
 | `src/main.c`          | initialisation du VDP, boucle d'image                  |
-| `src/road.c`, `road.h` | la route : projection de F1EN32, plans A et B         |
+| `src/road.c`, `road.h` | la route, ligne par ligne, sur le plan B             |
 | `src/road_asm.S`      | `road_update` en assembleur (même calcul que le C)      |
 | `data/track.txt`      | le circuit (format de F1 Exhaust Note 32)              |
-| `tools/road.py`       | route en perspective : tiles, plan B, distances (C)    |
+| `tools/road.py`       | route : tiles du plan B, tables par ligne (C)          |
 | `src/props.c`, `props.h` | objets : tailles précalculées, tranches, sprites    |
 | `tools/trackdef.py`   | lecture du circuit, partagée                           |
 | `tools/track.py`      | circuit vers C : courbure, bandes, objets              |
-| `tools/roadref.py`    | rendu de référence de la route, en flottants           |
-| `tools/roadcheck.py`  | comparaison ROM / référence (`make check`)             |
+| `tools/roadref.py`    | projection exacte de F1EN32, en flottants (référence)  |
+| `tools/roadmodel.py`  | `road_update` refait en Python (`make check`)          |
+| `tools/roadcheck.py`  | vérification des captures (`make check`)               |
 | `tools/props.py`      | objets en tailles réduites, découpés en sprites        |
 | `tools/checksum.py`   | taille de la ROM et somme de contrôle de l'en-tête     |
 | `tools/mdlog.py`      | résumé du journal de mesures                           |

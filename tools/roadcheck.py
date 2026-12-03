@@ -1,39 +1,47 @@
 #!/usr/bin/env python3
-"""Compare la route affichée par la ROM au rendu de référence (roadref.py).
+"""Vérifie la route affichée par la ROM (make check), sans intervention.
 
 Entrées : le journal de BlastEm instrumenté (BLASTEM_MD_LOG) et ses
 captures (BLASTEM_DUMP_DIR), d'une ROM construite avec PROPS=0 (route
 seule). La ROM écrit, à chaque image, la position de la table qu'elle
-calcule (marqueurs 0x4000 | segment et 0x5000 | avancée). Cette table
-part par DMA au VBlank suivant et s'affiche à l'image d'après : l'écart
-entre l'image du marqueur et celle de la capture est mesuré sur les
-premières captures (la meilleure correspondance), puis appliqué à toutes.
+calcule (marqueurs 0x4000 | segment et 0x5000 | avancée) ; la table
+s'affiche une ou deux images plus tard : le décalage est celui qui
+explique le mieux les premières captures.
 
-Pour chaque capture et chaque ligne de route (96 + L, L = 1 à 127) : bords
-de la route (premier et dernier pixel qui n'est pas de l'herbe), dans la
-ROM et dans la référence ; on compare le centre et la largeur, chacun à
-TOLERANCE près (la ROM place la route au pixel près, avec la largeur de
-ses tiles : comparer les deux bords compterait deux fois cet arrondi). Si
-la route touche le bord de l'écran, seul le bord visible est comparé. Et
-la version claire ou sombre de chaque ligne.
+Trois vérifications :
+1. Exactitude : roadmodel.py refait le calcul de road_update (mêmes
+   entiers) et dessine les lignes 96 à 223 à partir des tiles du plan B
+   (road.py). Chaque pixel de la capture doit être identique.
+2. Continuité (sur le modèle, donc la ROM) : pas de cassure du bord d'une
+   ligne à l'autre. La courbure seconde du centre (|c(L-1) - 2 c(L) +
+   c(L+1)|) reste sous KINK pixels, sauf aux lignes bornées et aux lignes
+   L < SMOOTH_FROM : près de l'horizon, une ligne couvre plus d'un segment
+   et la projection exacte elle-même y tourne de plusieurs pixels par ligne.
+3. Ressemblance avec la projection exacte (F1 Exhaust Note 32, roadref.py),
+   pour information : écart du centre, ligne par ligne. La méthode ligne par
+   ligne n'est pas une projection exacte : ces chiffres ne font pas échouer
+   la vérification.
 
 Usage : roadcheck.py md.log dossier_captures [dossier_rapport]
-Sortie : le résumé ; dans dossier_rapport, les pires captures, la
-référence, la ROM et leurs différences côte à côte (PNG).
 """
 import os
 import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import road  # noqa: E402
+import roadmodel  # noqa: E402
 import roadref  # noqa: E402
 import trackdef  # noqa: E402
 
 X0, Y0 = 13, 11          # zone active dans une capture BlastEm (H40)
-TOLERANCE = 1            # pixels
-GRASS_RGB = (49, 174, 49)
-DARK_RGB = {(119, 119, 119), (255, 0, 0)}     # bitume sombre, bordure rouge
-LIGHT_RGB = {(146, 146, 146), (255, 255, 255)}
+KINK = 2                 # pixels
+SMOOTH_FROM = 18         # une ligne couvre moins d'un segment (256 unités)
+# Couleurs de la palette 0 telles que BlastEm les affiche
+CAPTURE_RGB = {(119, 174, 255): road.SKY, (49, 174, 49): road.GRASS,
+               (146, 146, 146): road.ASPHALT, (119, 119, 119): road.ASPHALT_DARK,
+               (255, 255, 255): road.WHITE, (255, 0, 0): road.RED}
+RGB = {v: k for k, v in CAPTURE_RGB.items()}
 
 
 def read_ppm(path):
@@ -44,22 +52,15 @@ def read_ppm(path):
 
 
 def capture_rows(path):
-    """Les 224 lignes de la zone active, en triplets RVB."""
     w, h, px = read_ppm(path)
     rows = []
     for y in range(224):
         base = ((Y0 + y) * w + X0) * 3
-        rows.append([tuple(px[base + 3 * x:base + 3 * x + 3]) for x in range(320)])
+        rows.append([CAPTURE_RGB.get(tuple(px[base + 3 * x:base + 3 * x + 3]), -1) for x in range(320)])
     return rows
 
 
-def edges(row, is_grass):
-    xs = [x for x, c in enumerate(row) if not is_grass(c)]
-    return (xs[0], xs[-1]) if xs else None
-
-
 def positions(log):
-    """Image -> (segment, avancée) de la table calculée pendant cette image."""
     pos, seg = {}, None
     for line in open(log):
         if not line.startswith("MARK"):
@@ -73,44 +74,9 @@ def positions(log):
     return pos
 
 
-def compare(track, rows, seg, frac):
-    """Erreurs ligne par ligne : liste de (L, écart des bords, bande fausse)."""
-    ref = roadref.render(track, seg, frac)
-    out = []
-    for L in range(1, roadref.LINES):
-        y = roadref.HORIZON + L
-        e_rom = edges(rows[y], lambda c: c == GRASS_RGB)
-        e_ref = edges(ref[y], lambda c: c == roadref.GRASS)
-        err = 0
-        if (e_rom is None) != (e_ref is None):
-            # route présente d'un côté seulement : l'écart est sa largeur
-            e = e_rom or e_ref
-            err = e[1] - e[0] + 1
-        elif e_rom:
-            inside = all(0 < v < 319 for v in e_rom + e_ref)
-            if inside:
-                # Centre et largeur, chacun : la ROM ne place la route qu'au
-                # pixel près et sa largeur est fixée par les tiles ; comparer
-                # les deux bords compterait deux fois cette quantification.
-                dc = abs((e_rom[0] + e_rom[1]) - (e_ref[0] + e_ref[1])) / 2
-                dw = abs((e_rom[1] - e_rom[0]) - (e_ref[1] - e_ref[0]))
-                err = max(dc, dw)
-            else:
-                # Route coupée par le bord de l'écran : le bord visible seul.
-                for a, b in zip(e_rom, e_ref):
-                    if 0 < a < 319 and 0 < b < 319:
-                        err = max(err, abs(a - b))
-        band = False
-        _, w, dark = roadref.line(track, seg, frac, L)
-        if e_rom and e_ref and w >= 4:
-            # pixel de bitume ou de bordure, à mi-chemin entre axe et bord
-            x = (e_ref[0] + e_ref[1]) // 2 + int(w / 2)
-            if 0 <= x < 320:
-                c = rows[y][x]
-                if (dark and c in LIGHT_RGB) or (not dark and c in DARK_RGB):
-                    band = True
-        out.append((L, err, band))
-    return out, ref
+def mismatches(rows, expected):
+    """Pixels différents, par ligne de route (L = 0 à 127)."""
+    return [sum(a != b for a, b in zip(rows[road.HORIZON + L], expected[L])) for L in range(road.ROAD_LINES)]
 
 
 def main():
@@ -121,79 +87,76 @@ def main():
     pos = positions(log)
     caps = sorted((int(m.group(1)), os.path.join(cap_dir, n)) for n in os.listdir(cap_dir)
                   for m in [re.match(r"frame_(\d+)\.ppm$", n)] if m)
-    caps = [(n, p) for n, p in caps if n > 30]        # après le démarrage
+    caps = [(n, p) for n, p in caps if n > 30]
     if not caps:
         sys.exit("aucune capture")
-    # Décalage entre l'image du marqueur et celle de la capture : celui où
-    # les bandes claires et sombres coïncident (la position ne fait que les
-    # déplacer : les bords seuls ne départagent pas), puis les bords.
     best = None
     for d in range(0, 6):
-        score = (0, 0)
-        for n, p in caps[:5]:
-            if n - d not in pos:
-                score = None
-                break
-            res, _ = compare(track, capture_rows(p), *pos[n - d])
-            score = (score[0] + sum(b for _, _, b in res), score[1] + sum(e for _, e, _ in res))
-        if score is not None and (best is None or score < best[1]):
+        if any(n - d not in pos for n, _ in caps[:5]):
+            continue
+        score = sum(sum(mismatches(capture_rows(p), roadmodel.render(track, *pos[n - d]))) for n, p in caps[:5])
+        if best is None or score < best[1]:
             best = (d, score)
     d = best[0]
-    results = []
+    bad_caps, total_px, kinks, ratios, worst = [], 0, [], [], None
     for n, p in caps:
         if n - d not in pos:
             continue
         seg, frac = pos[n - d]
         rows = capture_rows(p)
-        res, ref = compare(track, rows, seg, frac)
-        worst = max(e for _, e, _ in res)
-        bad = [L for L, e, b in res if e > TOLERANCE]
-        bands = [L for L, e, b in res if b]
-        results.append((worst, n, seg, frac, bad, bands, rows, ref, res))
-    results.sort(key=lambda r: (-r[0], -len(r[4])))
-    failed = [r for r in results if r[4] or r[5]]
-    print("captures : %d (table affichée %d image(s) après son calcul)" % (len(results), d))
-    print("écart (centre ou largeur), max : %g px ; captures hors tolérance (%d px) : %d (%.0f %%)"
-          % (results[0][0], TOLERANCE, len([r for r in results if r[4]]),
-             100 * len([r for r in results if r[4]]) / len(results)))
-    print("captures avec une bande claire/sombre fausse : %d" % len([r for r in results if r[5]]))
-    # Par zone de l'écran : lignes hors tolérance et écart maximal
-    zones = [("près  (lignes 160-223)", 64, 127), ("milieu (lignes 112-159)", 16, 63),
-             ("loin   (lignes 97-111)", 1, 15)]
-    for name, lo, hi in zones:
-        errs = [e for r in results for L, e, b in r[8] if lo <= L <= hi]
-        bad = [e for e in errs if e > TOLERANCE]
-        print("  %s : %5.1f %% des lignes hors tolérance, écart max %g px"
-              % (name, 100 * len(bad) / len(errs), max(errs)))
-    for worst, n, seg, frac, bad, bands, _, _, _ in results[:5]:
-        print("  image %5d, segment %4d + %3d : écart %4g px, %3d lignes hors tolérance%s%s"
-              % (n, seg, frac, worst, len(bad),
-                 " (L %d à %d)" % (min(bad), max(bad)) if bad else "",
-                 ", %d bandes fausses" % len(bands) if bands else ""))
-    if report:
+        sh, dark, clamped = roadmodel.shifts(track, seg, frac)
+        mm = mismatches(rows, roadmodel.render(track, seg, frac, sh, dark))
+        if sum(mm):
+            bad_caps.append((sum(mm), n, seg, frac))
+            total_px += sum(mm)
+            if worst is None or sum(mm) > worst[0]:
+                worst = (sum(mm), n, rows, roadmodel.render(track, seg, frac, sh, dark))
+        for L in range(SMOOTH_FROM, road.ROAD_LINES - 1):
+            if not (clamped[L - 1] or clamped[L] or clamped[L + 1]):
+                k = abs(sh[L - 1] - 2 * sh[L] + sh[L + 1])
+                if k > KINK:
+                    kinks.append((n, L, k))
+        # Projection exacte : écart du centre, ligne par ligne
+        ref_lines = roadref.lines(track, seg, frac)
+        for L in range(road.ROAD_LMIN, road.ROAD_LINES):
+            if ref_lines[L] is not None and not clamped[L] and abs(ref_lines[L][0] - 160) < 160:
+                ratios.append(abs(sh[L] - (ref_lines[L][0] - 160)))
+    count = len([1 for n, _ in caps if n - d in pos])
+    print("captures : %d (table affichée %d image(s) après son calcul)" % (count, d))
+    print("1. exactitude : %d capture(s) avec des pixels différents du modèle (%d pixels)"
+          % (len(bad_caps), total_px))
+    for s, n, seg, frac in sorted(bad_caps, reverse=True)[:5]:
+        print("   image %5d, segment %4d + %3d : %d pixels" % (n, seg, frac, s))
+    print("2. continuité : %d cassure(s) de plus de %d px" % (len(kinks), KINK))
+    for n, L, k in kinks[:5]:
+        print("   image %5d, ligne %d : %d px" % (n, road.HORIZON + L, k))
+    if ratios:
+        ratios.sort()
+        k = len(ratios)
+        print("3. écart du centre à la projection exacte (pour information, %d lignes) : médian %.1f px,"
+              " 90 %% : %.1f, 99 %% : %.1f, max %.1f" % (k, ratios[k // 2], ratios[9 * k // 10],
+                                                      ratios[99 * k // 100], ratios[-1]))
+    if report and worst:
         os.makedirs(report, exist_ok=True)
-        pal = roadref.RGB
-        for worst, n, seg, frac, bad, bands, rows, ref, _ in results[:3]:
-            # référence | ROM | différence (rouge : pixel route/herbe différent)
-            out = []
-            for y in range(224):
-                r_ref = [pal[c] for c in ref[y]]
-                r_rom = rows[y]
-                diff = [(255, 0, 0) if (a == roadref.GRASS) != (b == GRASS_RGB) else (40, 40, 40)
-                        for a, b in zip(ref[y], r_rom)]
-                out.append(r_ref + [(0, 0, 0)] * 4 + r_rom + [(0, 0, 0)] * 4 + diff)
-            write_rgb_png(os.path.join(report, "image_%05d.png" % n), out)
-    sys.exit(1 if failed else 0)
+        _, n, rows, exp = worst
+        out = []
+        for L in range(road.ROAD_LINES):
+            r = rows[road.HORIZON + L]
+            out.append([RGB.get(c, (255, 0, 255)) for c in exp[L]] + [(0, 0, 0)] * 4
+                       + [RGB.get(c, (255, 0, 255)) for c in r] + [(0, 0, 0)] * 4
+                       + [(255, 0, 0) if a != b else (40, 40, 40) for a, b in zip(exp[L], r)])
+        roadref_png(os.path.join(report, "image_%05d.png" % n), out)
+    sys.exit(1 if bad_caps or kinks else 0)
 
 
-def write_rgb_png(path, rows):
+def roadref_png(path, rows):
     import struct
     import zlib
     h, w = len(rows), len(rows[0])
     raw = b"".join(b"\x00" + bytes(v for c in row for v in c) for row in rows)
 
-    def chunk(t, d):
-        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    def chunk(t, dd):
+        return struct.pack(">I", len(dd)) + t + dd + struct.pack(">I", zlib.crc32(t + dd) & 0xFFFFFFFF)
     open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
                            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 

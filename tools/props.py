@@ -30,7 +30,7 @@ import road  # noqa: E402
 COL = int(sys.argv[1])
 assert COL in (8, 16, 24, 32)
 RATIO, MIN_W, MAX_W = 0.8, 6, 160
-VRAM_TILES = 1262                # tiles libres après la route (16 + 66 à 1343)
+VRAM_END = 0xA800 // 32         # tiles 0 à 1343 (la table des sprites suit)
 
 # Palette 1 : celle de F1 Exhaust Note 32 (niveaux de 0 à 7 par composante)
 PAL = [(7, 0, 7), (0, 0, 0), (2, 2, 2), (4, 4, 4), (6, 6, 6), (7, 7, 7), (7, 1, 1), (7, 6, 1),
@@ -240,13 +240,28 @@ def tile(img, x0, y0):
 
 
 def main():
+    # Place libre après les tiles 0 à 15, la route et la voiture (road.py,
+    # car.py) : si les objets n'y tiennent pas, leurs plus grandes tailles
+    # sont réduites (x 0,9) jusqu'à ce qu'ils tiennent.
+    import car
+    budget = VRAM_END - road.FIRST_TILE - len(road.build()[0]) - car.tile_count()
+    cap = MAX_W
+    while True:
+        res = generate(cap)
+        if len(res[0]) <= budget:
+            break
+        cap = int(cap * 0.9)
+    write(res, budget, cap)
+
+
+def generate(cap):
     tiles, pieces, first, sizes = [], [], [], []
     types = []                           # (kw, maxw, sel, premier taille)
-    above, nearest = [], []
+    above, nearest, log = [], [], []
     for name, source, ww, wh in TYPES:
         src = source()
         # Tailles de l'ancienne caméra (VRAM) : à revoir avec la caméra basse.
-        maxw = min(MAX_W, round(ww * 127 / 640))
+        maxw = min(cap, round(ww * 127 / 640))
         k0 = len(sizes)
         w = maxw
         while w >= MIN_W:
@@ -269,10 +284,16 @@ def main():
                     for cx in range(wc):
                         for cy in range(hc):
                             tiles.append(tile(img, c * COL + cx * 8, r * 32 + cy * 8))
-        print("  %-9s : %d tailles (%s px)" % (name, len(widths), "/".join(map(str, widths))))
+        log.append("  %-9s : %d tailles (%s px)" % (name, len(widths), "/".join(map(str, widths))))
     first.append(len(pieces))
-    if len(tiles) > VRAM_TILES:
-        sys.exit("trop de tiles pour la VRAM : %d > %d" % (len(tiles), VRAM_TILES))
+    return tiles, pieces, first, sizes, types, above, nearest, log
+
+
+def write(res, budget, cap):
+    tiles, pieces, first, sizes, types, above, nearest, log = res
+    print("\n".join(log))
+    if cap < MAX_W:
+        print("  (plus grande taille ramenée à %d px pour tenir en VRAM)" % cap)
 
     out = open(sys.argv[2], "w")
     out.write("/* Produit par tools/props.py (colonnes de %d pixels) : ne pas modifier. */\n" % COL)
@@ -304,7 +325,7 @@ def main():
         out.write("    " + ", ".join("0x%08XUL" % int.from_bytes(t[i:i + 4], "big") for i in range(0, 32, 4)) + ",\n")
     out.write("};\n")
     print("%s : %d tailles, %d morceaux, %d tiles (%d octets de VRAM sur %d)" % (
-        sys.argv[2], len(sizes), len(pieces), len(tiles), 32 * len(tiles), 32 * VRAM_TILES))
+        sys.argv[2], len(sizes), len(pieces), len(tiles), 32 * len(tiles), 32 * budget))
 
 
 main()

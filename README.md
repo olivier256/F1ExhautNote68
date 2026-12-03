@@ -43,8 +43,18 @@ Calcul ligne par ligne, comme les jeux de l'époque (pages de Lou), dans
   bosses demain) ; le défilement horizontal place la route. Une route plus
   large que l'écran ne montre jamais ses deux bords : sa rangée est
   resserrée, et le défilement se cale sur le bord visible ;
-- le **plan A** : le ciel au-dessus de l'horizon (le plan B y montre des
-  rangées de route), transparent dessous, pour la voiture du joueur ;
+- au-dessus de l'horizon, la **fenêtre** : le ciel (le plan B y montre des
+  rangées de route) ;
+- le **plan A** : la **voiture du joueur**, vue de dos, 160 pixels de large
+  (la moitié de l'écran) sur 72 de haut, lignes 152 à 223. Dessin original
+  (`tools/car.py` : une monoplace stylisée rendue en 3D par le script, à
+  remplacer par un vrai dessin), en 9 angles de lacet : droite, 4 vers la
+  gauche, et leurs reflets (mêmes tiles). Le plan A est une grande carte de
+  ces images, 3 bandes de 3, une tous les 320 pixels : le défilement du
+  plan A (horizontal par ligne, vertical par l'interruption de la ligne
+  151) montre l'image voulue, et ses voisines restent hors de l'écran ; pas
+  besoin de jouer sur les priorités. En attendant le pilote, la voiture
+  s'oriente selon le virage qui vient (`car_update`). 499 tiles ;
 - la route s'arrête à la ligne 122 (64 segments) : la ligne 121 en
   couvrirait 43, et sautait d'une image à l'autre (39 px).
 
@@ -143,14 +153,18 @@ projection exacte médian 0,1 px, 90 % 16 px, 99 % 65 px (sur une route
 bien plus large) ; accélération d'une ligne : 18 px au plus, 2 px pour 99 %
 des lignes.
 
-**Coût** (NTSC, un tour de 6 000 images, avec les objets) : route **32 400
-cycles par image** (33 700 au pire) en assembleur. Les interruptions de
-ligne : 107 par image, 224 cycles chacune (mesuré), **24 000 cycles**
-(19 %), pendant l'affichage des lignes 119 à 224. Objets 21 200 en
-moyenne, 62 700 au pire : ils grossissent avec la caméra basse et sont à
-refaire (35 lignes dépassent la limite des sprites). Pire image : 98 600
-cycles de travail (77 %), plus les interruptions : aucune image sautée sur
-le tour. ROM de 128 Ko.
+**Coût** (NTSC, un tour de 6 000 images, avec les objets) : route et
+voiture **34 000 cycles par image** en moyenne (45 500 au pire, quand
+l'image de la voiture change). Les interruptions de ligne : 107 par image,
+224 cycles chacune (mesuré), **24 000 cycles** (19 %), pendant l'affichage
+des lignes 119 à 224. Objets 19 300 en moyenne, 52 500 au pire. Pire
+image : 98 600 cycles de travail (77 %), plus les interruptions : aucune
+image sautée sur le tour, mais il reste peu de marge.
+
+**VRAM** : route 85 tiles, voiture 499, objets 716 : pour tenir, leur plus
+grande taille est ramenée de 160 à 74 pixels (`tools/props.py` réduit
+tout seul). **Sprites** : 26 lignes dépassent la limite (des morceaux
+d'objets clignotent). Les objets sont à refaire pour la caméra basse.
 
 L'assembleur calcule exactement la même table que le C : vérifié dans une
 ROM de test qui appelle les deux à chaque image et compare `road_hscroll`
@@ -209,6 +223,7 @@ et sur macOS.
 | `src/road_asm.S`      | `road_update` en assembleur (même calcul que le C)      |
 | `data/track.txt`      | le circuit (format de F1 Exhaust Note 32)              |
 | `tools/road.py`       | route : tiles du plan B, tables par ligne (C)          |
+| `tools/car.py`        | la voiture du plan A, rendue en 3D (écrite par road.py) |
 | `src/props.c`, `props.h` | objets : tailles précalculées, tranches, sprites    |
 | `tools/trackdef.py`   | lecture du circuit, partagée                           |
 | `tools/track.py`      | circuit vers C : courbure, bandes, objets              |

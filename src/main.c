@@ -52,7 +52,7 @@ static void vdp_init(void)
     VDP_REG(15, 0x02);  /* incrément automatique de 2 */
     VDP_REG(16, 0x03);  /* plans de 128 x 32 cellules */
     VDP_REG(17, 0x00);
-    VDP_REG(18, 0x00);
+    VDP_REG(18, ROAD_HORIZON / 8);  /* fenêtre : les 15 premières rangées (le ciel) */
 }
 
 static void vram_clear(void)
@@ -83,8 +83,9 @@ int main(void)
     vdp_init();
     vram_clear();
     road_init();
-    props_init(road_first_tile + road_tile_count);
+    props_init(car_first_tile + car_tile_count);
     road_update(&pos);
+    car_update(&pos);
 #if WITH_PROPS
     props_update(&pos);
 #endif
@@ -111,6 +112,7 @@ int main(void)
         MD_MARK(MARK_SEGMENT | pos.segment);
         MD_MARK(MARK_FRAC | pos.frac);
         road_update(&pos);
+        car_update(&pos);
 #if WITH_PROPS
         props_update(&pos);
 #endif

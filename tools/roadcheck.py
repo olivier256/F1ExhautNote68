@@ -35,6 +35,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import car  # noqa: E402
 import road  # noqa: E402
 import roadmodel  # noqa: E402
 import roadref  # noqa: E402
@@ -45,11 +46,18 @@ KINK = 2                 # pixels
 FLUID = 20               # pixels par image, par image
 SMOOTH_FROM = min(L for L in range(1, road.ROAD_LINES) if road.zline(L - 1) - road.zline(L) < 256)
 #                          (une ligne couvre moins d'un segment)
-# Couleurs de la palette 0 telles que BlastEm les affiche
-CAPTURE_RGB = {(119, 174, 255): road.SKY, (49, 174, 49): road.GRASS,
-               (146, 146, 146): road.ASPHALT, (119, 119, 119): road.ASPHALT_DARK,
-               (255, 255, 255): road.WHITE, (255, 0, 0): road.RED}
-RGB = {v: k for k, v in CAPTURE_RGB.items()}
+# Couleurs telles que BlastEm les affiche (vdp.c : levels) : palette 0 de
+# src/road.c (indices 0 à 6), palette 2 de la voiture (16 + indice).
+LEVELS = [0, 27, 49, 71, 87, 103, 119, 130, 146, 157, 174, 190, 206, 228, 255]
+ROAD_PALETTE = [0x0EA6, 0x02A2, 0x0888, 0x0666, 0x0EEE, 0x000E, 0x0EA6]
+
+
+def md_rgb(c):
+    return (LEVELS[c & 15], LEVELS[c >> 4 & 15], LEVELS[c >> 8 & 15])
+
+
+RGB = {i: md_rgb(c) for i, c in enumerate(ROAD_PALETTE)}
+RGB.update({16 + i: md_rgb(c) for i, c in enumerate(car.PALETTE)})
 
 
 def read_ppm(path):
@@ -64,7 +72,7 @@ def capture_rows(path):
     rows = []
     for y in range(224):
         base = ((Y0 + y) * w + X0) * 3
-        rows.append([CAPTURE_RGB.get(tuple(px[base + 3 * x:base + 3 * x + 3]), -1) for x in range(320)])
+        rows.append([tuple(px[base + 3 * x:base + 3 * x + 3]) for x in range(320)])
     return rows
 
 
@@ -83,8 +91,9 @@ def positions(log):
 
 
 def mismatches(rows, expected):
-    """Pixels différents, par ligne de route (L = 0 à 127)."""
-    return [sum(a != b for a, b in zip(rows[road.HORIZON + L], expected[L])) for L in range(road.ROAD_LINES)]
+    """Pixels différents, par ligne de route (L = 0 à 103) ; captures en RVB,
+    modèle en indices."""
+    return [sum(a != RGB[b] for a, b in zip(rows[road.HORIZON + L], expected[L])) for L in range(road.ROAD_LINES)]
 
 
 def main():
@@ -174,9 +183,8 @@ def main():
         out = []
         for L in range(road.ROAD_LINES):
             r = rows[road.HORIZON + L]
-            out.append([RGB.get(c, (255, 0, 255)) for c in exp[L]] + [(0, 0, 0)] * 4
-                       + [RGB.get(c, (255, 0, 255)) for c in r] + [(0, 0, 0)] * 4
-                       + [(255, 0, 0) if a != b else (40, 40, 40) for a, b in zip(exp[L], r)])
+            out.append([RGB[c] for c in exp[L]] + [(0, 0, 0)] * 4 + r + [(0, 0, 0)] * 4
+                       + [(255, 0, 0) if RGB[a] != b else (40, 40, 40) for a, b in zip(exp[L], r)])
         roadref_png(os.path.join(report, "image_%05d.png" % n), out)
     sys.exit(1 if bad_caps or kinks or jerky else 0)
 

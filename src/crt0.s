@@ -70,7 +70,7 @@ vint_entry:
     movem.l (%sp)+, %d0-%d1/%a0-%a1
     rte
 
-| Interruption de ligne : défilement vertical du plan B pour la ligne
+| Interruption de ligne : défilements verticaux des plans A et B pour la ligne
 | suivante, pris dans la table de road_update (pointeur hint_ptr, posé par
 | vint). Remet aussi le compteur d'interruptions à 0 (une par ligne). Rien
 | pendant la VBlank : l'interruption de la ligne 224 peut arriver après
@@ -81,8 +81,8 @@ hint:
     move.l  %a0, -(%sp)
     movea.l hint_ptr, %a0
     move.w  #0x8A00, 0xC00004           | registre 10 = 0
-    move.l  #0x40020010, 0xC00004       | VSRAM 2 : plan B
-    move.w  (%a0)+, 0xC00000
+    move.l  #0x40000010, 0xC00004       | VSRAM 0 : plans A et B
+    move.l  (%a0)+, 0xC00000
     move.l  %a0, hint_ptr
     move.l  (%sp)+, %a0
 1:  rte

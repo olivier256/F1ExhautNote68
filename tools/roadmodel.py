@@ -7,6 +7,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import car  # noqa: E402
 import road  # noqa: E402
 
 LINES = road.ROAD_LINES
@@ -67,14 +68,28 @@ def scroll(L, sh, dark):
     return hs & 0x3FF, VS_DARK if dark else 0
 
 
+def car_slot(track, seg):
+    """Image de la voiture (src/road.c : car_update)."""
+    return car.slot_for(track.curve(seg + car.LOOKAHEAD))
+
+
 def render(track, seg, frac, sh=None, dark=None):
-    """Couleurs (indices de palette) des lignes 120 + L, 320 pixels chacune."""
+    """Couleurs des lignes 120 + L, 320 pixels chacune : indices de la
+    palette 0 (route), 16 + indice de la palette 2 (voiture)."""
     if sh is None:
         sh, dark, _, _ = shifts(track, seg, frac)
     rows = road.all_rows()
+    img = car.displayed(car_slot(track, seg))
+    x0 = (320 - car.W) // 2
     out = []
     for L in range(LINES):
         hs, vs = scroll(L, sh[L], dark[L])
         row = rows[(road.HORIZON + L + vs) & 255]
-        out.append([row[(x - hs) & 1023] for x in range(320)])
+        line = [row[(x - hs) & 1023] for x in range(320)]
+        y = road.HORIZON + L - car.TOP
+        if y >= 0:
+            for i, c in enumerate(img[y]):
+                if c and 0 <= x0 + i < 320:
+                    line[x0 + i] = c
+        out.append(line)
     return out

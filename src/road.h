@@ -39,12 +39,12 @@ extern const s16 track_curve[];
 extern const u16 track_dark[];   /* en mots : même pas que track_curve */
 extern const u16 road_v16[];
 
-/* Défilement vertical du plan B, lu par l'interruption de chaque ligne
-   (src/crt0.s) : entrée 0 pour l'interruption de la ligne 59, puis une par
-   ligne de route 120 + L (écrite à la ligne d'avant). road_update remplit
+/* Défilements verticaux des plans A et B, lus par l'interruption de chaque
+   ligne (src/crt0.s) : entrée 0 pour l'interruption de la ligne 59, puis
+   une par ligne de route 120 + L (écrite à la ligne d'avant). road_update remplit
    un tampon pendant que l'autre s'affiche ; road_vs_ready est celui que la
    prochaine VBlank donnera aux interruptions. */
-#define ROAD_VS_ENTRIES (ROAD_LINES + 4)
+#define ROAD_VS_ENTRIES (ROAD_LINES + 4)    /* entrées de deux mots : plan A, plan B */
 extern u16 *road_vs_ready;
 
 /* Table de défilement horizontal (mode ligne par ligne) : pour chaque
@@ -66,7 +66,21 @@ void road_init(void);                       /* tiles, plans A et B, palette */
 void road_advance(RoadPos *p, u16 speed);   /* speed : unités par image */
 void road_update(const RoadPos *p);         /* remplit road_hscroll et les défilements verticaux */
 /* Le calcul ligne par ligne (src/road.c en C, src/road_asm.S) : vs pointe
-   l'entrée de la ligne 0 dans la table des défilements verticaux. */
+   l'entrée de la ligne 0 dans la table des défilements verticaux (le mot
+   du plan B de la ligne L est vs[2 L + 1]). */
 void road_lines(const RoadPos *p, u16 *vs);
+
+/* La voiture du joueur, sur le plan A (tools/car.py) : le plan A est une
+   grande carte des images de la voiture (3 bandes de 3) ; le défilement du
+   plan A (horizontal par ligne, vertical par l'interruption de la ligne
+   151) montre l'image voulue en bas de l'écran, lignes 152 à 223. Au-dessus
+   de l'horizon, la fenêtre (le ciel) recouvre le plan A. */
+extern const u16 car_first_tile, car_tile_count, car_palette[16];
+extern const u32 car_tiles[];
+extern const u16 car_plane[];
+#define CAR_TOP 152
+#define CAR_LOOKAHEAD 3         /* tools/car.py : LOOKAHEAD, STEER_DIV */
+#define CAR_STEER_DIV 1536
+void car_update(const RoadPos *p); /* après road_update : image selon le virage qui vient */
 
 #endif

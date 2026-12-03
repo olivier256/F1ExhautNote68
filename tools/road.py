@@ -24,7 +24,8 @@ défilement sur le bord visible, ou sur le bitume si aucun ne l'est.
 
 Sorties : tiles (dédupliquées, retournements compris), carte du plan B,
 tables par ligne : profondeur, demi-largeur, bord droit, défilement « tout
-bitume », poids de la courbure ; et road_v16 (objets).
+bitume », poids de la courbure ; road_v16 (objets) ; et la voiture du
+plan A (tools/car.py).
 
 Usage : road.py sortie.c
 """
@@ -196,8 +197,10 @@ def main():
     for i in range(0, D4_MAX, 16):
         out.write("    " + ", ".join(str(v) for v in v16[i:i + 16]) + ",\n")
     out.write("};\n")
-    print("%s : %d tiles (%d octets de VRAM) ; lignes %d à 223, ROAD_LMIN %d, CX0 %d, CDX0 %d"
-          % (sys.argv[1], len(tiles), 32 * len(tiles), HORIZON, ROAD_LMIN, CX0, CDX0))
+    import car
+    n = car.emit(out, FIRST_TILE + len(tiles))
+    print("%s : %d tiles de route, %d de voiture (%d octets de VRAM) ; lignes %d à 223, ROAD_LMIN %d"
+          % (sys.argv[1], len(tiles), n, 32 * (len(tiles) + n), HORIZON, ROAD_LMIN))
 
 
 if __name__ == "__main__":

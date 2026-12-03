@@ -46,7 +46,8 @@
 6:  move.w  416(%a4), %d1               | aucun bord : tout bitume
 9:  move.w  %d1, -(%a1)                 | plan B
     subq.l  #2, %a1                     | (plan A : reste 0)
-    move.w  %d6, -(%a6)                 | défilement vertical
+    move.w  %d6, -(%a6)                 | défilement vertical du plan B
+    subq.l  #2, %a6                     | (plan A : car_update)
 .endm
 
     .text
@@ -54,8 +55,8 @@
 road_lines:
     movem.l %d2-%d7/%a2-%a6, -(%sp)     | 44 octets
     move.l  48(%sp), %a0                | p
-    move.l  52(%sp), %a6                | vs (ligne 0)
-    lea     LINES * 2(%a6), %a6
+    move.l  52(%sp), %a6                | vs (ligne 0 ; plan B : deuxième mot)
+    lea     LINES * 4(%a6), %a6
     moveq   #0, %d0
     move.w  (%a0), %d0                  | segment
     add.l   %d0, %d0
@@ -145,6 +146,7 @@ road_lines:
     clr.w   -(%a1)
     subq.l  #2, %a1
     move.w  #VS_GRASS(1), -(%a6)
+    subq.l  #2, %a6
     clr.w   -(%a5)
     clr.w   -(%a1)
     move.w  #VS_GRASS(0), -(%a6)

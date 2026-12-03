@@ -14,7 +14,8 @@ Trois vérifications :
    (road.py). Chaque pixel de la capture doit être identique.
 2. Continuité (sur le modèle, donc la ROM) : pas de cassure du bord d'une
    ligne à l'autre. La courbure seconde du centre (|c(L-1) - 2 c(L) +
-   c(L+1)|) reste sous KINK pixels, sauf aux lignes bornées et aux lignes
+   c(L+1)|) reste sous KINK pixels plus la rotation due à la courbure de la
+   ligne, sauf aux lignes bornées et aux lignes
    L < SMOOTH_FROM : près de l'horizon, une ligne couvre plus d'un segment
    et la projection exacte elle-même y tourne de plusieurs pixels par ligne.
 3. Ressemblance avec la projection exacte (F1 Exhaust Note 32, roadref.py),
@@ -104,7 +105,7 @@ def main():
             continue
         seg, frac = pos[n - d]
         rows = capture_rows(p)
-        sh, dark, clamped = roadmodel.shifts(track, seg, frac)
+        sh, dark, clamped, added = roadmodel.shifts(track, seg, frac)
         mm = mismatches(rows, roadmodel.render(track, seg, frac, sh, dark))
         if sum(mm):
             bad_caps.append((sum(mm), n, seg, frac))
@@ -113,8 +114,10 @@ def main():
                 worst = (sum(mm), n, rows, roadmodel.render(track, seg, frac, sh, dark))
         for L in range(SMOOTH_FROM, road.ROAD_LINES - 1):
             if not (clamped[L - 1] or clamped[L] or clamped[L + 1]):
+                # La courbure fait tourner la route de added / 65 536 pixel
+                # par ligne : au-delà, c'est une cassure.
                 k = abs(sh[L - 1] - 2 * sh[L] + sh[L + 1])
-                if k > KINK:
+                if k > KINK + abs(added[L]) / 65536:
                     kinks.append((n, L, k))
         # Projection exacte : écart du centre, ligne par ligne
         ref_lines = roadref.lines(track, seg, frac)

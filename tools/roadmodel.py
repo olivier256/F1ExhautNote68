@@ -18,8 +18,9 @@ WSHIFT = road.wshift()
 
 
 def shifts(track, seg, frac):
-    """Décalage (pixels), sombre, et borné, pour L = 0 à 127."""
+    """Décalage (pixels), sombre, borné, et pente ajoutée (16.16), pour L = 0 à 127."""
     sh, dark, clamped = [0] * road.ROAD_LINES, [None] * road.ROAD_LINES, [False] * road.ROAD_LINES
+    added = [0] * road.ROAD_LINES
     nxt, k = 256 - frac, 0
     c0 = track.curve(seg)
     x, dx = 0x8000 + (c0 << 7) + (c0 << 5), c0 + (c0 >> 2)
@@ -30,20 +31,21 @@ def shifts(track, seg, frac):
                 nxt += 256
                 k += 1
             cs = track.curve(seg + k) << 13
-        dx += cs >> WSHIFT[L]
+        added[L] = cs >> WSHIFT[L]
+        dx += added[L]
         x += dx
         s = ((x >> 16) + 0x8000 & 0xFFFF) - 0x8000
         m = SHMAX[L]
         if s > m or s < -m:
             s, clamped[L] = max(-m, min(m, s)), True
         sh[L], dark[L] = s, bool(track.dark(seg + k))
-    return sh, dark, clamped
+    return sh, dark, clamped, added
 
 
 def render(track, seg, frac, sh=None, dark=None):
     """Couleurs (indices de palette) des lignes 96 + L, 320 pixels chacune."""
     if sh is None:
-        sh, dark, _ = shifts(track, seg, frac)
+        sh, dark, _, _ = shifts(track, seg, frac)
     rows = []
     for L in range(road.ROAD_LINES):
         y = road.HORIZON + L

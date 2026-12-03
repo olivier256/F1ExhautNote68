@@ -1,46 +1,68 @@
-# Circuit de la démo, converti par tools/track2c (voir son en-tête).
+# Circuit de F1 Exhaust Note 68 (format de F1 Exhaust Note 32, lu par
+# tools/trackdef.py).
 #
 #     ENTREE TENUE SORTIE : segments (256 unités chacun)
-#     COURBE : 2 doux, 4 moyen, 6 serré ; positive vers la droite
+#     COURBE : positive vers la droite. Repères à l'écran (moteur ligne par
+#     ligne, caméra actuelle) : 5 à 10 courbe rapide, 15 à 25 virage
+#     moyen, 30 à 45 serré, 60 à 90 épingle.
 #     DENIVELE : en unités du monde (la caméra est à 640 au-dessus de la
-#     route) ; la somme doit être nulle, le circuit boucle.
+#     route) ; la somme doit être nulle, le circuit boucle. Pas encore
+#     affiché.
 #
 #      entrée tenue sortie courbe dénivelé
 
 # Ligne droite des stands
-road     0     50     0      0       0
-# Premier virage, à droite, large
-road    20     40    20      2       0
-# Montée vers une crête...
-road    30     40    30      0    3000
-# ... et gauche serrée dans la descente
-road    20     30    20     -5   -3000
-road     0     40     0      0       0
-# Enchaînement de virages (S)
-road    15     20    15      4       0
-road    15     20    15     -4       0
-road    15     20    15      4       0
+road     0     60     0      0       0
+# Grande courbe rapide à droite
+road    20     40    20      8       0
+road     0     30     0      0       0
+# Épingle à gauche, au bout de la ligne droite
+road     6     14     6    -70       0
+road     0     30     0      0       0
+# Chicane droite-gauche, puis gauche moyen
+road     4      4     4     30       0
+road     4      4     4    -30       0
+road     0     20     0      0       0
+road    15     25    15    -18       0
+road     0     20     0      0       0
+# Les S : trois virages moyens enchaînés
+road    10     10    10     14       0
+road    10     10    10    -14       0
+road    10     10    10     14       0
 # Ligne droite en montagnes russes
 road    25      0    25      0    2000
 road    25      0    25      0   -2000
 road    25      0    25      0    1500
 road    25      0    25      0   -1500
 # Épingle à droite
-road    20     60    20      6       0
-# Descente en courbe à gauche
-road    30     30    30     -3   -2500
-# Remontée vers la ligne d'arrivée
-road    40     40    40      0    2500
-road     0     62     0      0       0
+road     6     16     6     80       0
+road     0     25     0      0       0
+# Petit coup de volant à gauche
+road    10      5    10     -6       0
+road     0     25     0      0       0
+# Double virage à droite : serré, relâché, serré
+road    10     15    10     22       0
+road     5     10     5      8       0
+road    10     12    10     28       0
+road     0     40     0      0       0
+# Gauche serré dans la descente
+road     6     12     6    -42   -2500
+# Chicane gauche-droite
+road     4      4     4    -35       0
+road     4      4     4     35       0
+road     0     30     0      0    2500
+# Dernière courbe à droite, longue, vers la ligne d'arrivée
+road    20     45    20     10       0
+road     0     60     0      0       0
 
 # Objets du bord de la route : TYPE, écart au centre (négatif : à
 # gauche ; demi-largeur de la route 768), premier et dernier segment, pas
 #       type       écart  premier dernier pas
-object  billboard  -1250      4    1060   48
-object  palm         900     12    1060   24
+object  billboard  -1250      4    1000   48
+object  palm         900     12    1000   24
 object  palm        -900     24     400   24
 object  tires        980     30     240    9
 object  tires       -980     35     240    9
 object  tires        980    440     560    8
 object  tires       -980    600     760    8
-object  palm        -900    780    1060   20
+object  palm        -900    780    1000   20

@@ -16,12 +16,13 @@ Le projet fait suite à F1 Exhaust Note 32 (32X), dont il reprend les idées
 
 ## Aujourd'hui
 
-**La route et tous ses objets**, parcourus à vitesse fixe sur le circuit de
-F1 Exhaust Note 32 (`data/track.txt`, 1 062 segments, 182 objets : piles
-de pneus, panneaux, palmiers ; le dénivelé n'est pas encore lu). Écarts
-changés par rapport à F1EN32 : palmiers à 900 unités du centre au lieu de
-1 150 ; panneau de 1 024 × 512 au lieu de 1 536 × 768, pour que toutes ses
-tailles tiennent en VRAM.
+**La route et tous ses objets**, parcourus à vitesse fixe sur le circuit
+de `data/track.txt` (format de F1 Exhaust Note 32 ; 1 088 segments, 175
+objets : piles de pneus, panneaux, palmiers ; le dénivelé n'est pas encore
+lu) : deux épingles (courbes −70 et 80), deux chicanes, des S, un double
+virage, des courbes rapides. Écarts changés par rapport à F1EN32 :
+palmiers à 900 unités du centre au lieu de 1 150 ; panneau de 1 024 × 512
+au lieu de 1 536 × 768, pour que toutes ses tailles tiennent en VRAM.
 
 **La route** (branche `final_lap`) : calculée ligne par ligne, comme les
 jeux de l'époque (pages de Lou), dans `src/road.c`. Le plan B contient deux
@@ -32,9 +33,10 @@ ligne d'écran a une profondeur fixe (table) ; de bas en haut, le segment vu
 courbure, pondérée par ligne, s'ajoute à la pente, la pente au décalage,
 et la ligne défile pour centrer sa route. Ni projection ni division : un
 décalage et deux additions par ligne. Le poids de chaque ligne est choisi
-pour retrouver la projection exacte de F1 Exhaust Note 32 : écart du centre
-médian 0 px, 1,3 px pour 90 % des lignes, 3,4 px pour 99 % (les plus gros
-écarts sur les trois lignes de l'horizon).
+pour retrouver la projection exacte de F1 Exhaust Note 32 dans les virages
+modérés (sur l'ancien circuit : écart du centre médian 0 px, 1,3 px pour
+90 % des lignes) ; dans les épingles, l'écart grandit (sur le circuit
+actuel : 6,6 px pour 90 % des lignes, 25 px pour 99 %), sans cassure.
 
 **Les objets.** `tools/props.py` reprend les dessins de F1EN32 et calcule,
 pour chaque type, des tailles de x 0,8 en x 0,8 depuis sa largeur en bas
@@ -116,20 +118,20 @@ ROM a écrite dans le journal :
    en Python, avec les mêmes entiers, et dessine les lignes à partir des
    tiles du plan B ; chaque pixel de la capture doit être identique ;
 2. **continuité** : pas de cassure du bord d'une ligne à l'autre (courbure
-   seconde du centre sous 2 px, hors lignes bornées et lignes de l'horizon
-   plus longues qu'un segment) ;
+   seconde du centre sous 2 px plus la rotation due à la courbure, hors
+   lignes bornées et lignes de l'horizon plus longues qu'un segment) ;
 3. pour information, l'écart du centre à la projection exacte de F1EN32
    (`tools/roadref.py`, en flottants).
 
 La pire capture fautive va dans `build/check/rapport/` (modèle, ROM,
 différences). `make check` reconstruit ensuite la ROM normale. État actuel
 (198 captures) : 0 pixel différent, 0 cassure ; écart à la projection
-exacte médian 0 px, 90 % 1,3 px, 99 % 3,4 px.
+exacte médian 0,1 px, 90 % 6,6 px, 99 % 25 px.
 
 **Coût** (NTSC, un tour de 6 000 images, avec les objets) : route
-**30 600 cycles par image** en assembleur (`src/road_asm.S` ; 39 600 en
+**30 600 cycles par image** (31 700 au pire) en assembleur (`src/road_asm.S` ; 39 600 en
 C, `make ROAD_ASM=0`), contre 50 200 pour le portage de F1EN32 (branche
-`main`). Objets 19 300 en moyenne (45 000 au pire), DMA et avancée
+`main`). Objets 17 600 en moyenne (45 000 au pire), DMA et avancée
 ~3 000. Pire image : **79 000 cycles, 61,7 %**. La ROM passe de 256 à
 128 Ko (plus de tables par distance).
 

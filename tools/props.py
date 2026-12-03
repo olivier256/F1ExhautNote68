@@ -21,7 +21,11 @@ entre deux tailles, elles se rapprochent et se chevauchent (les tranches).
 Usage : props.py COL sortie.c
 """
 import math
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import road  # noqa: E402
 
 COL = int(sys.argv[1])
 assert COL in (8, 16, 24, 32)
@@ -241,6 +245,7 @@ def main():
     above, nearest = [], []
     for name, source, ww, wh in TYPES:
         src = source()
+        # Tailles de l'ancienne caméra (VRAM) : à revoir avec la caméra basse.
         maxw = min(MAX_W, round(ww * 127 / 640))
         k0 = len(sizes)
         w = maxw
@@ -248,7 +253,7 @@ def main():
             sizes.append((w, max(1, round(w * wh / ww))))
             w = int(round(w * RATIO))
         widths = [sw for sw, sh in sizes[k0:]]
-        types.append((round(ww * 65536 / 10240), maxw, len(above)))
+        types.append((round(ww * 4096 / road.CAM_H), maxw, len(above)))
         above += [k0 + max(k for k, wk in enumerate(widths) if wk >= max(tw, widths[-1])) for tw in range(maxw + 1)]
         nearest += [k0 + min(range(len(widths)), key=lambda k: abs(widths[k] - tw)) for tw in range(maxw + 1)]
         for w, h in sizes[k0:]:

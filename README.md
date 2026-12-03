@@ -24,24 +24,29 @@ virage, des courbes rapides. Écarts changés par rapport à F1EN32 :
 palmiers à 900 unités du centre au lieu de 1 150 ; panneau de 1 024 × 512
 au lieu de 1 536 × 768, pour que toutes ses tailles tiennent en VRAM.
 
-**La route** (branche `final_lap`) : calculée ligne par ligne, comme les
-jeux de l'époque (pages de Lou), dans `src/road.c`. Le plan B contient deux
-routes droites : la claire centrée sur le pixel 256, la sombre sur 768, de
-l'herbe autour ; le plan A reste libre pour la voiture du joueur. Chaque
-ligne d'écran a une profondeur fixe (table) ; de bas en haut, le segment vu
-à cette profondeur donne la courbure et la couleur de la ligne ; la
-courbure, pondérée par ligne, s'ajoute à la pente, la pente au décalage,
-et la ligne défile pour centrer sa route. Ni projection ni division : un
-décalage et deux additions par ligne. Le poids de chaque ligne est choisi
-pour retrouver la projection exacte de F1 Exhaust Note 32 dans les virages
-modérés (sur l'ancien circuit : écart du centre médian 0 px, 1,3 px pour
-90 % des lignes) ; dans les épingles, l'écart grandit (sur le circuit
-actuel : 6,7 px pour 90 % des lignes, 23 px pour 99 %), sans cassure.
-Dans les 38 lignes du haut, la courbure est interpolée entre le segment vu
-et le suivant, et celle sous l'écran aussi : sans cela, un virage qui
-entre à l'horizon ou change sous la voiture faisait sauter la route d'une
-image à l'autre (jusqu'à 111 px d'accélération à l'écran ; 16 au plus
-désormais, 17 pour la projection exacte).
+**La route** (branche `final_lap`), vue d'une **caméra basse** inspirée de
+F1 Exhaust Note arcade : horizon en ligne 120, caméra à 110 unités du sol,
+focale 372 ; en bas de l'écran, la route fait près de 5 écrans de large.
+Calcul ligne par ligne, comme les jeux de l'époque (pages de Lou), dans
+`src/road.c` et `src/road_asm.S` :
+
+- chaque ligne d'écran a une profondeur fixe ; de bas en haut, le segment
+  vu à cette profondeur donne la courbure et la couleur ; la courbure,
+  pondérée par ligne (pour retrouver la projection exacte de F1EN32),
+  s'ajoute à la pente, la pente au décalage. Ni projection ni division ;
+- dans les 38 lignes du haut et sous la voiture, la courbure est
+  interpolée dans le segment : la route ne saute pas d'une image à l'autre ;
+- le **plan B** est une pile de lignes de route (`tools/road.py`) : pour
+  chaque ligne d'écran, une rangée claire et une sombre à la bonne largeur.
+  Une **interruption à chaque ligne** (`src/crt0.s`) écrit le défilement
+  vertical qui choisit la rangée (la couleur aujourd'hui, la largeur des
+  bosses demain) ; le défilement horizontal place la route. Une route plus
+  large que l'écran ne montre jamais ses deux bords : sa rangée est
+  resserrée, et le défilement se cale sur le bord visible ;
+- le **plan A** : le ciel au-dessus de l'horizon (le plan B y montre des
+  rangées de route), transparent dessous, pour la voiture du joueur ;
+- la route s'arrête à la ligne 122 (64 segments) : la ligne 121 en
+  couvrirait 43, et sautait d'une image à l'autre (39 px).
 
 **Les objets.** `tools/props.py` reprend les dessins de F1EN32 et calcule,
 pour chaque type, des tailles de x 0,8 en x 0,8 depuis sa largeur en bas
@@ -133,21 +138,24 @@ ROM a écrite dans le journal :
 
 La pire capture fautive va dans `build/check/rapport/` (modèle, ROM,
 différences). `make check` reconstruit ensuite la ROM normale. État actuel
-(198 captures, 5 986 images) : 0 pixel différent, 0 cassure ; écart à la
-projection exacte médian 0,1 px, 90 % 6,7 px, 99 % 23 px ; accélération
-d'une ligne : 16 px au plus, 1 px pour 99 % des lignes.
+(198 captures, 5 985 images) : 0 pixel différent, 0 cassure ; écart à la
+projection exacte médian 0,1 px, 90 % 16 px, 99 % 65 px (sur une route
+bien plus large) ; accélération d'une ligne : 18 px au plus, 2 px pour 99 %
+des lignes.
 
-**Coût** (NTSC, un tour de 6 000 images, avec les objets) : route
-**35 600 cycles par image** (36 800 au pire) en assembleur (`src/road_asm.S` ;
-54 000 en C, `make ROAD_ASM=0`), contre 50 200 pour le portage de F1EN32 (branche
-`main`). Objets 17 600 en moyenne (45 000 au pire), DMA et avancée
-~3 000. Pire image : **84 000 cycles, 65,6 %**. La ROM passe de 256 à
-128 Ko (plus de tables par distance).
+**Coût** (NTSC, un tour de 6 000 images, avec les objets) : route **32 400
+cycles par image** (33 700 au pire) en assembleur. Les interruptions de
+ligne : 107 par image, 224 cycles chacune (mesuré), **24 000 cycles**
+(19 %), pendant l'affichage des lignes 119 à 224. Objets 21 200 en
+moyenne, 62 700 au pire : ils grossissent avec la caméra basse et sont à
+refaire (35 lignes dépassent la limite des sprites). Pire image : 98 600
+cycles de travail (77 %), plus les interruptions : aucune image sautée sur
+le tour. ROM de 128 Ko.
 
 L'assembleur calcule exactement la même table que le C : vérifié dans une
 ROM de test qui appelle les deux à chaque image et compare `road_hscroll`
-et `road_shift`, sur un tour entier (8 986 positions, 1 062 segments) :
-aucun écart. (Comparer des captures de deux ROM à la même image ne marche
+`road_shift` et les défilements verticaux, sur un tour entier (6 375
+positions, 1 088 segments) : aucun écart. (Comparer des captures de deux ROM à la même image ne marche
 pas : selon sa durée de démarrage, une ROM peut avoir une image d'avance.)
 
 **Attention** : jusqu'au patch 0003 de BlastEm, une image comptait double
@@ -193,7 +201,7 @@ et sur macOS.
 
 | Fichier               | Rôle                                                   |
 |-----------------------|--------------------------------------------------------|
-| `src/crt0.s`          | vecteurs, en-tête, TMSS, .data/.bss, VBlank vers `vint()` |
+| `src/crt0.s`          | vecteurs, en-tête, TMSS, .data/.bss, VBlank vers `vint()`, interruption de ligne |
 | `src/md.ld`           | carte mémoire : ROM en 000000, RAM en FF0000            |
 | `src/md.h`            | types, `muls16`/`mulu16`, VDP, carte VRAM, `MD_MARK`    |
 | `src/main.c`          | initialisation du VDP, boucle d'image                  |

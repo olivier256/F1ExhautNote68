@@ -6,13 +6,14 @@ signée) et track_dark[] (1 pour les segments sombres, bandes de
 trackdef.RUMBLE). Les deux tables continuent sur EXTRA segments au-delà de
 la fin du circuit (les premiers, recopiés) : le moteur de route parcourt
 160 segments sans tester le retour au début.
-Et les objets : segment, écart latéral (kx = écart x 65536 / 10240), type
+Et les objets : segment, écart latéral (kx = écart x 256 / CAM_H), type
 (dans l'ordre de trackdef.TYPES, qui est celui de tools/props.py).
 
 Usage : track.py data/track.txt sortie.c
 """
 import sys
 
+import road  # noqa: E402
 import trackdef
 
 track = trackdef.load(sys.argv[1])
@@ -32,9 +33,9 @@ for i in range(0, n + EXTRA, 32):
     out.write("    " + ", ".join(str(v) for v in dark[i:i + 32]) + ",\n")
 out.write("};\n")
 objects = track.objects
-out.write("\n/* Objets, par segment croissant ; kx = écart x 65536 / 10240. */\n")
+out.write("\n/* Objets, par segment croissant ; kx = écart x 256 / CAM_H (%d). */\n" % road.CAM_H)
 out.write("const u16 track_object_count = %d;\n" % len(objects))
 out.write("const u16 track_object_seg[] = { %s };\n" % ", ".join(str(o[0]) for o in objects))
-out.write("const s16 track_object_kx[] = { %s };\n" % ", ".join(str(round(o[1] * 65536 / 10240)) for o in objects))
+out.write("const s16 track_object_kx[] = { %s };\n" % ", ".join(str(round(o[1] * 256 / road.CAM_H)) for o in objects))
 out.write("const u8 track_object_type[] = { %s };\n" % ", ".join(str(o[2]) for o in objects))
 print("%s : %d segments, %d objets" % (sys.argv[2], n, len(objects)))

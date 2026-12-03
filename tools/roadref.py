@@ -3,13 +3,13 @@
 le modèle de race/project.c de F1 Exhaust Note 32, route plate.
 
 - Caméra au point du circuit (segment, avancée en unités du monde, 0 à
-  255), à 640 unités au-dessus de la route ; horizon en ligne 96, focale
-  128, demi-largeur de la route 768.
+  255), caméra, horizon et focale de tools/road.py, demi-largeur de la
+  route 768.
 - Virages : curveX = 0, curveDX = -(courbure du segment x avancée) / 256 ;
   puis pour chaque segment n (0 à 159) : curveX += curveDX ; curveDX +=
   courbure du segment. Le début du segment suivant, à z = (n + 1) x 256 -
-  avancée, se projette en x = 160 + curveX / 256 x 128 / z et
-  y = 96 + 640 x 128 / z (visible si z > 256).
+  avancée, se projette en x = 160 + curveX / 256 x FOCAL / z et
+  y = HORIZON + CAM_H x FOCAL / z (visible si z > 256).
 - Chaque segment couvre, de bas en haut, les lignes entre la projection de
   son début et celle de sa fin qui ne sont pas déjà couvertes : de
   ceil(y lointain) à min(ceil(y proche), première ligne déjà couverte) ;
@@ -29,10 +29,12 @@ import sys
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import road  # noqa: E402
 import trackdef  # noqa: E402
 
-HORIZON, LINES = 96, 128
-CAM_H, FOCAL, HALF_W = 640, 128, 768
+# La caméra de tools/road.py
+HORIZON, LINES = road.HORIZON, road.LINES
+CAM_H, FOCAL, HALF_W = road.CAM_H, road.FOCAL, road.HALF_W
 SEG = trackdef.SEGMENT_LENGTH
 
 # Couleurs : celles de la palette 0 de src/road.c, en RVB 8 bits
@@ -45,7 +47,7 @@ DRAW_DISTANCE, NEAR_Z = 160, 256
 
 
 def lines(track, seg, frac):
-    """Pour chaque ligne 96 + L (L = 0 à 127) : (centre de la route à
+    """Pour chaque ligne HORIZON + L : (centre de la route à
     l'écran en pixels, flottant ; version sombre), ou None si la ligne
     n'est pas couverte."""
     out = [None] * LINES
@@ -76,7 +78,7 @@ def lines(track, seg, frac):
 
 
 def line(track, seg, frac, L, _cache={}):
-    """Ligne 96 + L : décalage du centre (pixels), demi-largeur, sombre."""
+    """Ligne HORIZON + L : décalage du centre (pixels), demi-largeur, sombre."""
     key = (id(track), seg, frac)
     if key not in _cache:
         _cache.clear()

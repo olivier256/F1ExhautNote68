@@ -65,7 +65,7 @@ static void prop_draw(u16 v16, s16 kx, const PropType *type)
     if ((tw16 >> 4) > type->max_w) {
         return;                 /* plus grand que la plus grande taille */
     }
-    cx = (s16)(160 + road_shift[line] + (s16)(((s32)kx * (s16)v16) >> 16));
+    cx = (s16)(160 + road_shift[line] + (s16)(((s32)kx * (s16)v16) >> 12));
 #if PROP_SLICES
     k = prop_size_above[type->sel + (tw16 >> 4)];
     step = (u16)(((u32)tw16 * prop_step_k[k]) >> 8);

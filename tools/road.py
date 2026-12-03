@@ -1,89 +1,152 @@
 #!/usr/bin/env python3
-"""Route en perspective pour le plan B (128 x 32 cellules), en C.
+"""La route vue d'une caméra basse (inspirée de F1 Exhaust Note arcade), pour
+le plan B (128 x 32 cellules : 1 024 x 256 pixels), en C.
 
-Plan B : la route claire, droite et centrée sur le pixel 256 (colonnes 0 à
-63), la route sombre centrée sur 768 (colonnes 64 à 127), de l'herbe
-autour. Le défilement d'une ligne choisit sa copie ; le plan A reste libre.
+Projection : horizon en ligne 120, caméra à CAM_H unités au-dessus de la
+route, focale FOCAL, demi-largeur de la route 768. La ligne 120 + L voit la
+route à la distance z = CAM_H x FOCAL / (L + 0,5), et sa demi-largeur vaut
+768 x (L + 0,5) / CAM_H pixels : près de 5 écrans de large en bas.
 
-Projection (F1 Exhaust Note 32) : horizon en ligne 96, caméra à 640 unités
-au-dessus de la route, focale 128, demi-largeur de la route 768. Le point
-de la route à la distance z est à la ligne 96 + 640 x 128 / z, et sa
-demi-largeur à l'écran vaut 768 x (ligne - 96) / 640.
+Le plan B est une pile de lignes de route, une par ligne d'écran L et par
+couleur : la claire en rangée 120 + L, la sombre en rangée L ; la rangée 104
+n'est que de l'herbe. Une interruption à chaque ligne (src/crt0.s) écrit le
+défilement vertical de la ligne suivante : chaque ligne d'écran choisit sa
+rangée (sa largeur et sa couleur ; plus tard, les bosses). Le défilement
+horizontal place la route.
 
-Sorties : tiles (dédupliquées, retournement horizontal compris), carte du
-plan B pour les lignes de cellules 12 à 27, et tables par ligne :
-profondeur, décalage maximal, poids de la courbure ; et road_v16 (objets).
+Chaque rangée fait le tour des 1 024 pixels : bord gauche (extérieur) en
+PL = 64, bordure, bitume, bordure, bord droit en PR, herbe jusqu'au tour
+suivant. Une route plus étroite que l'écran (demi-largeur <= 160) est
+dessinée à sa vraie largeur (PR = PL + 2 w). Une route plus large ne montre
+jamais ses deux bords à la fois : la rangée est resserrée (PR = PL + SPAN,
+au moins 320 pixels de bitume et 320 d'herbe), et le moteur cale le
+défilement sur le bord visible, ou sur le bitume si aucun ne l'est.
+
+Sorties : tiles (dédupliquées, retournements compris), carte du plan B,
+tables par ligne : profondeur, demi-largeur, bord droit, défilement « tout
+bitume », poids de la courbure ; et road_v16 (objets).
 
 Usage : road.py sortie.c
 """
 import sys
 
-HORIZON = 96
-LINES = 224 - HORIZON          # lignes de route : 96 à 223
-CAM_H, FOCAL, HALF_W = 640, 128, 768
-FIRST_TILE = 16                 # les tiles 0 à 15 restent libres
+HORIZON = 120
+LINES = 224 - HORIZON          # lignes de route : 120 à 223
 ROAD_LINES = LINES
-ROAD_LMIN = 2                   # lignes L < 2 : au-delà de 160 segments (ROAD_LMIN de road.h)
+CAM_H, FOCAL, HALF_W = 110, 372, 768
+FIRST_TILE = 16                 # les tiles 0 à 15 restent libres
 D4_MAX = 3072                   # distance des objets : 48 segments (PROP_D4_MAX)
 Z_MAX = 160 * 256               # 160 segments (DRAW_DISTANCE)
+PL, SPAN = 64, 600              # bord gauche de chaque rangée ; largeur resserrée
+DARK_ROW, GRASS_ROW = 0, 104    # rangée de la ligne L : claire 120 + L, sombre L
 
-# Couleurs (palette 0) : voir PALETTE dans src/road.c
-SKY, GRASS, ASPHALT, ASPHALT_DARK, WHITE, RED = 0, 1, 2, 3, 4, 5
+# Couleurs (palette 0) : voir palette dans src/road.c
+SKY, GRASS, ASPHALT, ASPHALT_DARK, WHITE, RED, SKY_OPAQUE = 0, 1, 2, 3, 4, 5, 6
 
 
-def pixel(u, y, dark):
-    """Index de couleur au pixel u (écart au centre, en pixels) de la ligne y."""
-    d = y - HORIZON
-    if d <= 0:
-        return SKY
-    w = HALF_W * d / CAM_H      # demi-largeur de la route
-    a = abs(u + 0.5)
-    rumble = w / 7              # bordures
-    line = max(0.5, w / 40)     # ligne centrale
-    if a >= w:
-        return GRASS
-    if a >= w - rumble:
-        return RED if dark else WHITE
-    if not dark and a < line:
-        return WHITE
-    return ASPHALT_DARK if dark else ASPHALT
+def zline(L):
+    return round(CAM_H * FOCAL / (L + 0.5))
+
+
+# Lignes L < ROAD_LMIN : de l'herbe. La ligne 121 (L = 1) couvrirait 43
+# segments : un seul échantillon de courbure la ferait sauter d'une image à
+# l'autre (jusqu'à 39 px) ; la route s'arrête donc à la ligne 122, à 64
+# segments.
+ROAD_LMIN = 2
+assert zline(ROAD_LMIN) + 255 < Z_MAX
+
+
+def half_width(L):
+    """Demi-largeur de la route (pixels) à la ligne 120 + L."""
+    return max(1, round(HALF_W * (L + 0.5) / CAM_H))
+
+
+def rumble(L):
+    return max(1, round(half_width(L) / 7))
+
+
+def right_edge(L):
+    w = half_width(L)
+    return PL + 2 * w if w <= 160 else PL + SPAN
+
+
+def row_of(L, dark):
+    return DARK_ROW + L if dark else HORIZON + L
+
+
+def row_pixels(R):
+    """Les 1 024 pixels de la rangée R du plan B."""
+    L, dark = None, False
+    if HORIZON <= R < HORIZON + LINES:
+        L = R - HORIZON
+    elif DARK_ROW <= R < DARK_ROW + LINES:
+        L, dark = R - DARK_ROW, True
+    if L is None:
+        return [GRASS] * 1024
+    r, pr = rumble(L), right_edge(L)
+    out = []
+    for p in range(1024):
+        if PL <= p < PL + r or pr - r <= p < pr:
+            out.append(RED if dark else WHITE)
+        elif PL + r <= p < pr - r:
+            out.append(ASPHALT_DARK if dark else ASPHALT)
+        else:
+            out.append(GRASS)
+    return out
+
+
+def all_rows(_cache=[]):
+    if not _cache:
+        _cache.append([row_pixels(R) for R in range(256)])
+    return _cache[0]
 
 
 def build():
-    """Plan B seul : route claire centrée sur le pixel 256 (colonnes 0 à 63),
-    route sombre centrée sur 768 (colonnes 64 à 127), de l'herbe autour."""
-    rows = range(HORIZON // 8, 28)            # lignes de cellules 12 à 27
-    tiles, index = [bytes(32)], {bytes(32): (0, 0)}
+    rows = all_rows()
+    tiles, index = [bytes(32)], {}
     plane = []
-    def flip(t):
+
+    def hflip(t):
         return bytes(((b & 15) << 4 | b >> 4) for r in range(8) for b in t[r * 4:r * 4 + 4][::-1])
-    for row in rows:
-        for col in range(128):
-            dark = col >= 64
-            u0 = col * 8 - (768 if dark else 256)   # écart au centre de sa route
+
+    def vflip(t):
+        return b"".join(t[r * 4:r * 4 + 4] for r in range(7, -1, -1))
+    for cy in range(32):
+        for cx in range(128):
             data = bytearray()
             for py in range(8):
-                y = row * 8 + py
+                row = rows[cy * 8 + py]
                 for px in range(0, 8, 2):
-                    data.append(pixel(u0 + px, y, dark) << 4 | pixel(u0 + px + 1, y, dark))
+                    data.append(row[cx * 8 + px] << 4 | row[cx * 8 + px + 1])
             t = bytes(data)
             if t not in index:
-                index[t] = (len(tiles), 0)
-                index[flip(t)] = (len(tiles), 1)
+                n = len(tiles)
                 tiles.append(t)
-            n, hf = index[t]
-            plane.append(0 if n == 0 else (FIRST_TILE + n - 1) | (hf << 11))
+                for f, v in ((t, 0), (hflip(t), 1 << 11), (vflip(t), 1 << 12), (vflip(hflip(t)), 3 << 11)):
+                    index.setdefault(f, (n, v))
+            n, fl = index[t]
+            plane.append((FIRST_TILE + n - 1) | fl)
     return tiles[1:], plane
 
 
 def F(L):
-    """Décalage (16.16) d'un virage constant de courbure 1 à la ligne 96 + L."""
-    return 20480 / (L + 0.5)
+    """Décalage (16.16) d'un virage constant de courbure 1 (1/256 d'unité par
+    segment) à la ligne 120 + L : X = c z² / (2 x 256³) unités, projeté par
+    FOCAL / z, avec z = CAM_H x FOCAL / (L + 0,5)."""
+    return 65536 * FOCAL * FOCAL * CAM_H / (2 * 256 ** 3) / (L + 0.5)
+
+
+# Sous l'écran : x = c x F(LINES), dx = c x (F(LINES) - F(LINES + 1)) ; en C,
+# (c x ROAD_CX0) et (c x ROAD_CDX0) >> 8 (src/road.h).
+CX0 = round(F(LINES))
+CDX0 = round(256 * (F(LINES) - F(LINES + 1)))
 
 
 def wshift():
-    e_list, d = [0] * ROAD_LINES, F(128) - F(129)
-    for L in range(ROAD_LINES - 1, ROAD_LMIN - 1, -1):
+    """e par ligne : la pente reçoit (c << 13) >> e ; e choisi ligne par ligne
+    pour que la pente cumulée suive c x (F(L) - F(L + 1))."""
+    e_list, d = [0] * LINES, CDX0 / 256
+    for L in range(LINES - 1, ROAD_LMIN - 1, -1):
         target = F(L) - F(L + 1)
         e = min(range(31), key=lambda e: abs(d + 2 ** (13 - e) - target))
         d += 2 ** (13 - e)
@@ -91,13 +154,20 @@ def wshift():
     return e_list
 
 
-def half_width(L):
-    """Demi-largeur de la route (pixels) en bas de la ligne 96 + L."""
-    return HALF_W * (L + 1) / CAM_H
+def ROW_CHECK():
+    """Rangées : claire 120 + L, sombre L, herbe 104 (ROAD_VS_DARK, ROAD_VS_GRASS)."""
+    return (row_of(0, False), row_of(0, True), GRASS_ROW) == (HORIZON, 0, 104)
+
+
+def table(out, ctype, name, values, comment):
+    out.write("\n/* %s */\nconst %s %s[%d] = { %s };\n" % (comment, ctype, name, len(values), ", ".join(map(str, values))))
 
 
 def main():
-    tiles, planes = build()
+    # Constantes recopiées dans src/road.h et src/road_asm.S
+    assert (HORIZON, LINES, ROAD_LMIN, PL, CX0, CDX0) == (120, 104, 2, 64, 285, 690)
+    assert ROW_CHECK()
+    tiles, plane = build()
     out = open(sys.argv[1], "w")
     out.write("/* Produit par tools/road.py : ne pas modifier. */\n#include \"md.h\"\n\n")
     out.write("const u16 road_first_tile = %d;\nconst u16 road_tile_count = %d;\n" % (FIRST_TILE, len(tiles)))
@@ -105,37 +175,29 @@ def main():
     for t in tiles:
         out.write("    " + ", ".join("0x%08XUL" % int.from_bytes(t[i:i + 4], "big") for i in range(0, 32, 4)) + ",\n")
     out.write("};\n")
-    out.write("\n/* Plan B, lignes de cellules 12 à 27 (128 entrées par ligne). */\n")
-    out.write("const u16 road_plane_b[] = {\n")
-    for i in range(0, len(planes), 16):
-        out.write("    " + ", ".join("0x%04X" % v for v in planes[i:i + 16]) + ",\n")
+    out.write("\n/* Plan B, 32 lignes de 128 cellules. */\nconst u16 road_plane_b[] = {\n")
+    for i in range(0, len(plane), 16):
+        out.write("    " + ", ".join("0x%04X" % v for v in plane[i:i + 16]) + ",\n")
     out.write("};\n")
-    # Profondeur de chaque ligne (milieu de la ligne 96 + L) : z = 640 x 128 /
-    # (L + 0,5). Les lignes L < LMIN sont au-delà de 160 segments (herbe).
-    z = [round(CAM_H * FOCAL / (L + 0.5)) for L in range(ROAD_LINES)]
-    zline = [v if v + 255 < Z_MAX else 0 for v in z]
-    assert all((v == 0) == (L < ROAD_LMIN) for L, v in enumerate(zline))
-    out.write("\n/* Profondeur (unités du monde) du milieu de chaque ligne 96 + L ; 0 au-delà\n   de 160 segments. */\n")
-    out.write("const u16 road_zline[%d] = { %s };\n" % (ROAD_LINES, ", ".join(map(str, zline))))
-    # Décalage maximal : au-delà, l'autre copie de la route entrerait à l'écran.
-    shmax = [512 - 160 - int(-(-half_width(L) // 1)) - 1 for L in range(ROAD_LINES)]
-    assert min(shmax) == 197    # SAFE de src/road_asm.S
-    out.write("\n/* Décalage maximal du centre (pixels) : l'autre copie reste hors de l'écran. */\n")
-    out.write("const s16 road_shmax[%d] = { %s };\n" % (ROAD_LINES, ", ".join(map(str, shmax))))
-    # Poids de la courbure par ligne : avec x(L) = c x F(L), F(L) = 20 480 /
-    # (L + 0,5) (16.16 ; projection exacte d'un virage constant, voir
-    # src/road.c), la pente doit valoir F(L) - F(L + 1). Chaque ligne ajoute
-    # (c << 13) >> e : e choisi ligne par ligne pour que la pente cumulée
-    # suive la cible (diffusion de l'erreur).
-    out.write("\n/* Décalage e de chaque ligne : la pente reçoit (courbure << 13) >> e. */\n")
-    out.write("const u16 road_wshift[%d] = { %s };\n" % (ROAD_LINES, ", ".join(map(str, wshift()))))
-    out.write("\n/* Hauteur au-dessus de l'horizon (1/16 de pixel) d'un point de la route\n   à la distance d4 (quarts d'unité) : 16 x 640 x 128 / (4 x d4). */\n")
-    v16 = [16 * (ROAD_LINES - 1)] + [min(16 * (ROAD_LINES - 1), 16 * CAM_H * FOCAL // (4 * d)) for d in range(1, D4_MAX)]
+    zl = [zline(L) if L >= ROAD_LMIN else 0 for L in range(LINES)]
+    table(out, "u16", "road_zline", zl, "Profondeur (unités) de chaque ligne 120 + L ; 0 au-delà de 160 segments.")
+    # Quatre tables par ligne, à la suite (src/road_asm.S les lit à 0, 208,
+    # 416 et 624 octets d'un même pointeur) : demi-largeur de la route ;
+    # bord droit de la rangée (le gauche est en PL) ; défilement quand aucun
+    # bord n'est à l'écran (tout bitume) ; poids e de la courbure (la pente
+    # reçoit (courbure << 13) >> e).
+    geom = ([half_width(L) for L in range(LINES)] + [right_edge(L) for L in range(LINES)]
+            + [-(PL + rumble(L)) for L in range(LINES)] + wshift())
+    table(out, "s16", "road_geom", geom, "Demi-largeur, bord droit, défilement tout bitume, poids e : %d lignes chacun." % LINES)
+    v16 = [16 * (LINES - 1)] + [min(16 * (LINES - 1), 16 * CAM_H * FOCAL // (4 * d)) for d in range(1, D4_MAX)]
+    out.write("\n/* Hauteur sous l'horizon (1/16 de pixel) d'un point de la route à la\n"
+              "   distance d4 (quarts d'unité) : 16 x CAM_H x FOCAL / (4 x d4). */\n")
     out.write("const u16 road_v16[%d] = {\n" % D4_MAX)
     for i in range(0, D4_MAX, 16):
         out.write("    " + ", ".join(str(v) for v in v16[i:i + 16]) + ",\n")
     out.write("};\n")
-    print("%s : %d tiles (%d octets de VRAM)" % (sys.argv[1], len(tiles), 32 * len(tiles)))
+    print("%s : %d tiles (%d octets de VRAM) ; lignes %d à 223, ROAD_LMIN %d, CX0 %d, CDX0 %d"
+          % (sys.argv[1], len(tiles), 32 * len(tiles), HORIZON, ROAD_LMIN, CX0, CDX0))
 
 
 if __name__ == "__main__":

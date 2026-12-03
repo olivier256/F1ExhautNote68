@@ -1,15 +1,24 @@
-/* La route : plan B dessiné une fois, défilement horizontal ligne par ligne,
-   calculé ligne par ligne (méthode des jeux de l'époque, pages de Lou). Le
-   plan A reste libre (voiture du joueur). */
+/* La route, vue d'une caméra basse : le plan B est une pile de lignes de
+   route (une par largeur et par couleur, tools/road.py) ; à chaque ligne
+   d'écran, une interruption choisit la rangée (défilement vertical) et le
+   défilement horizontal place la route. Calcul ligne par ligne (méthode des
+   jeux de l'époque, pages de Lou). Le plan A : le ciel en haut, libre
+   dessous (voiture du joueur). */
 #ifndef ROAD_H
 #define ROAD_H
 
 #include "md.h"
 
-#define ROAD_HORIZON 96
+#define ROAD_HORIZON 120
 #define ROAD_LINES (224 - ROAD_HORIZON)
 #define ROAD_INTERP 40          /* lignes L < 40 : courbure interpolée dans le segment */
-#define ROAD_LMIN 2             /* lignes 96 + L, L < ROAD_LMIN : au-delà de 160 segments */
+#define ROAD_LMIN 2             /* lignes 120 + L, L < ROAD_LMIN : de l'herbe (tools/road.py) */
+/* Constantes de tools/road.py (vérifiées par lui) */
+#define ROAD_PL 64              /* bord gauche de chaque rangée du plan B */
+#define ROAD_CX0 285            /* sous l'écran : x = c x 285 (16.16) */
+#define ROAD_CDX0 690           /* dx = (c x 690) >> 8 */
+#define ROAD_VS_DARK ((-120) & 0x3FF)          /* rangée sombre : L */
+#define ROAD_VS_GRASS(L) ((104 - 120 - (L)) & 0x3FF)   /* rangée 104 : herbe */
 #define ROAD_SEGMENT 256        /* longueur d'un segment, unités du monde */
 #define ROAD_DRAW_DISTANCE 160  /* segments projetés */
 #define ROAD_Z_MAX (ROAD_DRAW_DISTANCE * ROAD_SEGMENT)
@@ -19,14 +28,24 @@ extern const u16 road_first_tile, road_tile_count;
 extern const u32 road_tiles[];
 extern const u16 road_plane_b[];
 extern const u16 road_zline[ROAD_LINES];  /* profondeur de chaque ligne, 0 au-delà de 160 segments */
-extern const s16 road_shmax[ROAD_LINES];  /* décalage maximal du centre, pixels */
-extern const u16 road_wshift[ROAD_LINES]; /* poids de la courbure : >> e */
+/* Par ligne, quatre tables à la suite : demi-largeur de la route (pixels),
+   bord droit de la rangée, défilement « tout bitume », poids e de la
+   courbure (la pente reçoit (courbure << 13) >> e). */
+extern const s16 road_geom[4 * ROAD_LINES];
 extern const u16 track_count;
 /* Par segment, sur track_count + 160 segments (le début du circuit recopié
    après sa fin) : courbure en 1/256 d'unité, et 1 pour les segments sombres. */
 extern const s16 track_curve[];
 extern const u16 track_dark[];   /* en mots : même pas que track_curve */
 extern const u16 road_v16[];
+
+/* Défilement vertical du plan B, lu par l'interruption de chaque ligne
+   (src/crt0.s) : entrée 0 pour l'interruption de la ligne 59, puis une par
+   ligne de route 120 + L (écrite à la ligne d'avant). road_update remplit
+   un tampon pendant que l'autre s'affiche ; road_vs_ready est celui que la
+   prochaine VBlank donnera aux interruptions. */
+#define ROAD_VS_ENTRIES (ROAD_LINES + 4)
+extern u16 *road_vs_ready;
 
 /* Table de défilement horizontal (mode ligne par ligne) : pour chaque
    ligne d'écran, le mot du plan A (toujours 0) puis celui du plan B. */
@@ -43,8 +62,11 @@ typedef struct {
     u16 frac;
 } RoadPos;
 
-void road_init(void);                       /* tiles, plan B, palette */
+void road_init(void);                       /* tiles, plans A et B, palette */
 void road_advance(RoadPos *p, u16 speed);   /* speed : unités par image */
-void road_update(const RoadPos *p);         /* remplit road_hscroll */
+void road_update(const RoadPos *p);         /* remplit road_hscroll et les défilements verticaux */
+/* Le calcul ligne par ligne (src/road.c en C, src/road_asm.S) : vs pointe
+   l'entrée de la ligne 0 dans la table des défilements verticaux. */
+void road_lines(const RoadPos *p, u16 *vs);
 
 #endif

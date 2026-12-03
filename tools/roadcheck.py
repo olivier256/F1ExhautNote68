@@ -10,8 +10,9 @@ explique le mieux les premières captures.
 
 Trois vérifications :
 1. Exactitude : roadmodel.py refait le calcul de road_update (mêmes
-   entiers) et dessine les lignes 96 à 223 à partir des tiles du plan B
-   (road.py). Chaque pixel de la capture doit être identique.
+   entiers, défilements horizontal et vertical) et dessine les lignes 120
+   à 223 à partir des rangées du plan B (road.py). Chaque pixel de la
+   capture doit être identique.
 2. Continuité (sur le modèle, donc la ROM) : pas de cassure du bord d'une
    ligne à l'autre. La courbure seconde du centre (|c(L-1) - 2 c(L) +
    c(L+1)|) reste sous KINK pixels plus la rotation due à la courbure de la
@@ -42,7 +43,8 @@ import trackdef  # noqa: E402
 X0, Y0 = 13, 11          # zone active dans une capture BlastEm (H40)
 KINK = 2                 # pixels
 FLUID = 20               # pixels par image, par image
-SMOOTH_FROM = 18         # une ligne couvre moins d'un segment (256 unités)
+SMOOTH_FROM = min(L for L in range(1, road.ROAD_LINES) if road.zline(L - 1) - road.zline(L) < 256)
+#                          (une ligne couvre moins d'un segment)
 # Couleurs de la palette 0 telles que BlastEm les affiche
 CAPTURE_RGB = {(119, 174, 255): road.SKY, (49, 174, 49): road.GRASS,
                (146, 146, 146): road.ASPHALT, (119, 119, 119): road.ASPHALT_DARK,

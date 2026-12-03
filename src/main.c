@@ -17,22 +17,35 @@
 #define MARK_FRAC 0x5000
 
 static volatile u16 vblank_count;
+u16 *volatile hint_ptr;         /* lu et avancé par hint (src/crt0.s) */
+
+/* Première interruption horizontale à la ligne HINT_FIRST ; elle met le
+   compteur à 0 (une interruption par ligne), mais le VDP l'a déjà rechargé :
+   la suivante tombe à la ligne 2 x HINT_FIRST + 1 = 119, juste avant la
+   route, puis une à chaque ligne. */
+#define HINT_FIRST ((ROAD_HORIZON - 2) / 2)
 
 void vint(void)
 {
     vblank_count++;
+    VDP_REG(10, HINT_FIRST);
+    /* Défilements verticaux de l'image qui commence : ceux calculés par le
+       dernier road_update, lus par l'interruption de chaque ligne. */
+    hint_ptr = road_vs_ready;
+    VDP_CTRL32 = 0x40000010UL;          /* VSRAM 0 : plans A et B */
+    VDP_DATA32 = 0;
 }
 
 static void vdp_init(void)
 {
-    VDP_REG(0, 0x04);   /* pas d'interruption horizontale */
+    VDP_REG(0, 0x14);   /* interruption horizontale (défilement vertical de la route) */
     VDP_REG(1, 0x34);   /* mode 5, DMA permis, VBlank activée, affichage coupé */
     VDP_REG(2, VRAM_PLANE_A >> 10);
     VDP_REG(3, VRAM_WINDOW >> 10);
     VDP_REG(4, VRAM_PLANE_B >> 13);
     VDP_REG(5, VRAM_SAT >> 9);
     VDP_REG(7, 0x00);   /* fond : palette 0, couleur 0 (le ciel) */
-    VDP_REG(10, 0xFF);
+    VDP_REG(10, HINT_FIRST);
     VDP_REG(11, 0x03);  /* défilement H ligne par ligne, V plein écran */
     VDP_REG(12, 0x81);  /* H40, pas d'ombre ni de lumière */
     VDP_REG(13, VRAM_HSCROLL >> 10);
@@ -76,7 +89,7 @@ int main(void)
     props_update(&pos);
 #endif
     VDP_REG(1, 0x74);                   /* affichage activé */
-    __asm__ volatile("move.w #0x2500, %%sr" ::: "cc"); /* VBlank (niveau 6) permise */
+    __asm__ volatile("move.w #0x2300, %%sr" ::: "cc"); /* VBlank (6) et ligne (4) permises */
 
     /* Une VBlank peut être en attente depuis l'initialisation : on la
        laisse passer, pour que la boucle démarre sur une vraie VBlank. */

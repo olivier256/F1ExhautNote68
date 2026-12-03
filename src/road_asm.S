@@ -2,7 +2,7 @@
 | (à lire d'abord), ligne par ligne, de bas en haut.
 |
 |   d0 profondeur de la ligne, puis décalage   a0 road_zline (de la fin)
-|   d1 temporaire                               a1 road_hscroll (mot du plan B)
+|   d1 temporaire                               a1 road_hscroll (mot du plan A)
 |   d2 profondeur du début du segment suivant  a2 track_curve (segment vu)
 |   d3 courbure << 13   d4 dx   d5 x (16.16)   a3 track_dark  (segment vu)
 |   d6 défilement vertical de la couleur vue   a4 road_geom (ligne L) :
@@ -44,10 +44,10 @@
     move.w  %d0, %d1
     bra.s   9f
 6:  move.w  416(%a4), %d1               | aucun bord : tout bitume
-9:  move.w  %d1, -(%a1)                 | plan B
-    subq.l  #2, %a1                     | (plan A : reste 0)
-    move.w  %d6, -(%a6)                 | défilement vertical du plan B
-    subq.l  #2, %a6                     | (plan A : car_update)
+9:  move.w  %d1, -(%a1)                 | plan A
+    subq.l  #2, %a1                     | (plan B : car_update)
+    move.w  %d6, -(%a6)                 | défilement vertical du plan A
+    subq.l  #2, %a6                     | (plan B : car_update)
 .endm
 
     .text
@@ -55,8 +55,8 @@
 road_lines:
     movem.l %d2-%d7/%a2-%a6, -(%sp)     | 44 octets
     move.l  48(%sp), %a0                | p
-    move.l  52(%sp), %a6                | vs (ligne 0 ; plan B : deuxième mot)
-    lea     LINES * 4(%a6), %a6
+    move.l  52(%sp), %a6                | vs (ligne 0 ; plan A : premier mot)
+    lea     LINES * 4 - 2(%a6), %a6
     moveq   #0, %d0
     move.w  (%a0), %d0                  | segment
     add.l   %d0, %d0
@@ -93,7 +93,7 @@ road_lines:
     lea     road_geom + LINES * 2, %a4
     lea     road_zline + LINES * 2, %a0
     lea     road_shift + LINES * 2, %a5
-    lea     road_hscroll + (HORIZON + LINES) * 4, %a1
+    lea     road_hscroll + (HORIZON + LINES) * 4 - 2, %a1
     move.w  #LINES - INTERP - 1, %d7    | lignes L = 103 à INTERP
 
 .Lline:

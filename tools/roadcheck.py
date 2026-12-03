@@ -11,8 +11,9 @@ explique le mieux les premières captures.
 Trois vérifications :
 1. Exactitude : roadmodel.py refait le calcul de road_update (mêmes
    entiers, défilements horizontal et vertical) et dessine les lignes 120
-   à 223 à partir des rangées du plan B (road.py). Chaque pixel de la
-   capture doit être identique.
+   à 223 : la route (rangées du plan A, road.py), le sprite de test (devant
+   la route) et la voiture (plan B en priorité haute, devant tout). Chaque
+   pixel de la capture doit être identique ; au-dessus, le ciel uni.
 2. Continuité (sur le modèle, donc la ROM) : pas de cassure du bord d'une
    ligne à l'autre. La courbure seconde du centre (|c(L-1) - 2 c(L) +
    c(L+1)|) reste sous KINK pixels plus la rotation due à la courbure de la
@@ -49,7 +50,7 @@ SMOOTH_FROM = min(L for L in range(1, road.ROAD_LINES) if road.zline(L - 1) - ro
 # Couleurs telles que BlastEm les affiche (vdp.c : levels) : palette 0 de
 # src/road.c (indices 0 à 6), palette 2 de la voiture (16 + indice).
 LEVELS = [0, 27, 49, 71, 87, 103, 119, 130, 146, 157, 174, 190, 206, 228, 255]
-ROAD_PALETTE = [0x0EA6, 0x02A2, 0x0888, 0x0666, 0x0EEE, 0x000E, 0x0EA6]
+ROAD_PALETTE = [0x0EA6, 0x02A2, 0x0888, 0x0666, 0x0EEE, 0x000E, 0x0EA6, 0x0E0E]
 
 
 def md_rgb(c):
@@ -92,8 +93,12 @@ def positions(log):
 
 def mismatches(rows, expected):
     """Pixels différents, par ligne de route (L = 0 à 103) ; captures en RVB,
-    modèle en indices."""
-    return [sum(a != RGB[b] for a, b in zip(rows[road.HORIZON + L], expected[L])) for L in range(road.ROAD_LINES)]
+    modèle en indices. Les lignes 0 à 119 (le ciel de la fenêtre) comptent
+    avec la première ligne de route."""
+    sky = sum(c != RGB[road.SKY_OPAQUE] for y in range(road.HORIZON) for c in rows[y])
+    out = [sum(a != RGB[b] for a, b in zip(rows[road.HORIZON + L], expected[L])) for L in range(road.ROAD_LINES)]
+    out[0] += sky
+    return out
 
 
 def main():

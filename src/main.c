@@ -33,7 +33,7 @@ void vint(void)
        dernier road_update, lus par l'interruption de chaque ligne. */
     hint_ptr = road_vs_ready;
     VDP_CTRL32 = 0x40000010UL;          /* VSRAM 0 : plans A et B */
-    VDP_DATA32 = 0;
+    VDP_DATA32 = road_vs_ready[1];      /* A : 0 (sous la fenêtre) ; B : la voiture */
 }
 
 static void vdp_init(void)
@@ -76,6 +76,47 @@ static void dma_to_vram(const void *src, u16 dst, u16 words)
     VDP_CTRL32 = VDP_VRAM_WRITE(dst) | VDP_DMA_FLAG;
 }
 
+/* L'image de la voiture choisie par car_update à l'image précédente passe
+   en priorité haute (devant la route), l'ancienne en priorité basse : par
+   DMA, pendant la VBlank, en même temps que les défilements de cette
+   image. */
+static void car_show(void)
+{
+    static u16 shown = 0xFFFF;
+    const u16 slot = car_slot;
+    u16 r;
+    if (slot == shown) {
+        return;
+    }
+    for (r = 0; r < CAR_ROWS; r++) {
+        if (shown != 0xFFFF) {
+            const u16 e = CAR_ENTRY(shown, r);
+            dma_to_vram(car_plane + e, VRAM_PLANE_B + e * 2, CAR_COLS);
+        }
+        dma_to_vram(car_high + (slot * CAR_ROWS + r) * CAR_COLS, VRAM_PLANE_B + CAR_ENTRY(slot, r) * 2, CAR_COLS);
+    }
+    shown = slot;
+}
+
+#if !WITH_PROPS
+/* Pour make check : un sprite de 32 x 32 (couleur 7, priorité basse) en
+   (144, 170), derrière la voiture : il doit passer devant la route et
+   derrière l'image montrée. */
+static void test_sprite(void)
+{
+    u16 i;
+    VDP_CTRL32 = VDP_VRAM_WRITE(2 * 32);    /* tile 2 : couleur 7 partout */
+    for (i = 0; i < 8; i++) {
+        VDP_DATA32 = 0x77777777UL;
+    }
+    VDP_CTRL32 = VDP_VRAM_WRITE(VRAM_SAT);
+    VDP_DATA = 128 + 170;
+    VDP_DATA = 0x0F00;                      /* 4 x 4 cellules, dernier */
+    VDP_DATA = 2;                           /* priorité basse, palette 0 */
+    VDP_DATA = 128 + 144;
+}
+#endif
+
 int main(void)
 {
     RoadPos pos = { 0, 0 };
@@ -84,8 +125,12 @@ int main(void)
     vram_clear();
     road_init();
     props_init(car_first_tile + car_tile_count);
+#if !WITH_PROPS
+    test_sprite();
+#endif
     road_update(&pos);
     car_update(&pos);
+    car_show();
 #if WITH_PROPS
     props_update(&pos);
 #endif
@@ -104,6 +149,7 @@ int main(void)
         last = vblank_count;
         MD_MARK(1);                     /* début du travail de l'image */
         dma_to_vram(road_hscroll, VRAM_HSCROLL, 224 * 2);
+        car_show();
 #if WITH_PROPS
         dma_to_vram(sprite_table, VRAM_SAT, sprite_count * 4);
 #endif

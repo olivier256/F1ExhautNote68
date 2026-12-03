@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """La route vue d'une caméra basse (inspirée de F1 Exhaust Note arcade), pour
-le plan B (128 x 32 cellules : 1 024 x 256 pixels), en C.
+le plan A (128 x 32 cellules : 1 024 x 256 pixels), en C.
 
 Projection : horizon en ligne 120, caméra à CAM_H unités au-dessus de la
 route, focale FOCAL, demi-largeur de la route 768. La ligne 120 + L voit la
 route à la distance z = CAM_H x FOCAL / (L + 0,5), et sa demi-largeur vaut
 768 x (L + 0,5) / CAM_H pixels : près de 5 écrans de large en bas.
 
-Le plan B est une pile de lignes de route, une par ligne d'écran L et par
+Le plan A est une pile de lignes de route, une par ligne d'écran L et par
 couleur : la claire en rangée 120 + L, la sombre en rangée L ; la rangée 104
 n'est que de l'herbe. Une interruption à chaque ligne (src/crt0.s) écrit le
 défilement vertical de la ligne suivante : chaque ligne d'écran choisit sa
@@ -22,10 +22,10 @@ jamais ses deux bords à la fois : la rangée est resserrée (PR = PL + SPAN,
 au moins 320 pixels de bitume et 320 d'herbe), et le moteur cale le
 défilement sur le bord visible, ou sur le bitume si aucun ne l'est.
 
-Sorties : tiles (dédupliquées, retournements compris), carte du plan B,
+Sorties : tiles (dédupliquées, retournements compris), carte du plan A,
 tables par ligne : profondeur, demi-largeur, bord droit, défilement « tout
 bitume », poids de la courbure ; road_v16 (objets) ; et la voiture du
-plan A (tools/car.py).
+plan B (tools/car.py).
 
 Usage : road.py sortie.c
 """
@@ -76,7 +76,7 @@ def row_of(L, dark):
 
 
 def row_pixels(R):
-    """Les 1 024 pixels de la rangée R du plan B."""
+    """Les 1 024 pixels de la rangée R du plan A."""
     L, dark = None, False
     if HORIZON <= R < HORIZON + LINES:
         L = R - HORIZON
@@ -176,7 +176,7 @@ def main():
     for t in tiles:
         out.write("    " + ", ".join("0x%08XUL" % int.from_bytes(t[i:i + 4], "big") for i in range(0, 32, 4)) + ",\n")
     out.write("};\n")
-    out.write("\n/* Plan B, 32 lignes de 128 cellules. */\nconst u16 road_plane_b[] = {\n")
+    out.write("\n/* Plan A, 32 lignes de 128 cellules. */\nconst u16 road_plane[] = {\n")
     for i in range(0, len(plane), 16):
         out.write("    " + ", ".join("0x%04X" % v for v in plane[i:i + 16]) + ",\n")
     out.write("};\n")

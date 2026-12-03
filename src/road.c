@@ -1,12 +1,12 @@
 /* La route, vue d'une caméra basse, calculée ligne par ligne (méthode des
    jeux de l'époque : pages de Lou, « Lou's Pseudo 3d Page »).
 
-   Le plan B est une pile de lignes de route dessinées par tools/road.py :
+   Le plan A est une pile de lignes de route dessinées par tools/road.py :
    pour chaque ligne d'écran 120 + L, une rangée claire (120 + L) et une
    sombre (L), à la largeur de la route à cette ligne. À chaque ligne, une
    interruption (src/crt0.s) écrit le défilement vertical qui montre la
    bonne rangée ; le défilement horizontal place la route. Au-dessus de
-   l'horizon, la fenêtre (le ciel) recouvre tout. Le plan A : la voiture
+   l'horizon, la fenêtre (le ciel) recouvre tout. Le plan B : la voiture
    du joueur (car_update).
 
    Chaque ligne a une profondeur fixe (road_zline). De bas en haut, pour
@@ -38,14 +38,15 @@ s16 road_shift[ROAD_LINES];
 static u16 vs_buffer[2][ROAD_VS_ENTRIES * 2];
 u16 *road_vs_ready = vs_buffer[0];
 
-static const u16 palette[7] = {
+static const u16 palette[8] = {
     0x0EA6, /* 0 : ciel (couleur de fond) */
     0x02A2, /* 1 : herbe */
     0x0888, /* 2 : bitume */
     0x0666, /* 3 : bitume sombre */
     0x0EEE, /* 4 : blanc */
     0x000E, /* 5 : rouge */
-    0x0EA6, /* 6 : ciel opaque (plan A) */
+    0x0EA6, /* 6 : ciel opaque (fenêtre) */
+    0x0E0E, /* 7 : magenta (sprite de test de make check) */
 };
 
 #define SKY_TILE 1              /* tile 1 : couleur 6 partout */
@@ -62,27 +63,27 @@ void road_init(void)
     for (i = 0; i < 8; i++) {
         VDP_DATA32 = 0x66666666UL;
     }
-    VDP_CTRL32 = VDP_VRAM_WRITE(VRAM_PLANE_B);
+    VDP_CTRL32 = VDP_VRAM_WRITE(VRAM_PLANE_A);
     for (i = 0; i < 32 * 128; i++) {
-        VDP_DATA = road_plane_b[i];
+        VDP_DATA = road_plane[i];         /* la route : plan A */
     }
     /* Fenêtre (64 cellules de large en H40) : le ciel, lignes 0 à 119. */
     VDP_CTRL32 = VDP_VRAM_WRITE(VRAM_WINDOW);
     for (i = 0; i < (ROAD_HORIZON / 8) * 64; i++) {
         VDP_DATA = SKY_TILE;
     }
-    /* Plan A : la voiture */
+    /* Plan B : la voiture (tout en priorité basse ; main.c montre l'image) */
     t = car_tiles;
     VDP_CTRL32 = VDP_VRAM_WRITE(car_first_tile * 32);
     for (i = car_tile_count * 8; i; i--) {
         VDP_DATA32 = *t++;
     }
-    VDP_CTRL32 = VDP_VRAM_WRITE(VRAM_PLANE_A);
+    VDP_CTRL32 = VDP_VRAM_WRITE(VRAM_PLANE_B);
     for (i = 0; i < 32 * 128; i++) {
         VDP_DATA = car_plane[i];
     }
     VDP_CTRL32 = VDP_CRAM_WRITE(0);
-    for (i = 0; i < 7; i++) {
+    for (i = 0; i < 8; i++) {
         VDP_DATA = palette[i];
     }
     VDP_CTRL32 = VDP_CRAM_WRITE(2 * 32);
@@ -111,15 +112,17 @@ void road_update(const RoadPos *p)
 {
     static u8 back;
     u16 *vs = vs_buffer[back];
-    vs[0] = vs[1] = 0;          /* interruption de la ligne 59 */
+    vs[0] = 0;                  /* interruption de la ligne 59 (plan B : car_update) */
     road_lines(p, vs + 2);      /* ligne L : entrée 1 + L */
     road_vs_ready = vs;
     back ^= 1;
 }
 
-/* Images de la voiture dans le plan A : case 0 droite, 1 à 4 vers la
-   gauche, 5 à 8 vers la droite ; 3 par bande de 72 lignes, une tous les
-   320 pixels (tools/car.py). */
+/* Images de la voiture dans le plan B : case 0 droite, 1 à 4 vers la
+   gauche, 5 à 8 vers la droite ; 4 par bande de 72 lignes, collées
+   (tools/car.py). main.c passe l'image choisie en priorité haute. */
+u16 car_slot;
+
 void car_update(const RoadPos *p)
 {
     static u16 shown[2] = { 0xFFFF, 0xFFFF }, hs_slot = 0xFFFF;   /* par tampon */
@@ -132,10 +135,12 @@ void car_update(const RoadPos *p)
         k = -4;
     }
     slot = k > 0 ? (u16)(k + 4) : (u16)-k;
+    car_slot = slot;
     if (slot != hs_slot) {
-        /* Défilement horizontal du plan A (road_lines n'y touche pas) */
-        const u16 hs = (u16)(-320 * (s16)(slot % 3)) & 0x3FF;
-        u16 *h = road_hscroll + ROAD_HORIZON * 2;
+        /* Défilement horizontal du plan B (road_lines n'y touche pas) :
+           l'image (256 pixels) centrée. */
+        const u16 hs = (u16)(32 - 256 * (s16)(slot % CAR_PER_BAND)) & 0x3FF;
+        u16 *h = road_hscroll + ROAD_HORIZON * 2 + 1;
         for (i = ROAD_HORIZON; i < 224; i++) {
             *h = hs;
             h += 2;
@@ -143,13 +148,15 @@ void car_update(const RoadPos *p)
         hs_slot = slot;
     }
     if (slot != shown[b]) {
-        /* Défilement vertical du plan A dans ce tampon : au-dessus de la
-           voiture, des rangées vides (216 à 247) ; puis sa bande. */
-        const u16 vtop = 216 - ROAD_HORIZON;
-        const u16 vcar = (u16)(72 * (slot / 3) - CAR_TOP) & 0x3FF;
-        u16 *v = road_vs_ready + 2;             /* ligne 120 */
-        for (i = ROAD_HORIZON; i < 224; i++) {
-            *v = i < CAR_TOP ? vtop : vcar;
+        /* Défilement vertical du plan B dans ce tampon, le même sur tout
+           l'écran (vint le pose pour les lignes 0 à 59, l'entrée 0 pour
+           60 à 119) : la bande de l'image tombe en bas, et ses tiles en
+           priorité haute n'apparaissent nulle part ailleurs (le plan fait
+           256 lignes, l'écran 224). */
+        const u16 vb = (u16)(72 * (slot / CAR_PER_BAND) - CAR_TOP) & 0x3FF;
+        u16 *v = road_vs_ready + 1;             /* entrée 0, plan B */
+        for (i = ROAD_HORIZON - 1; i < 224; i++) {
+            *v = vb;
             v += 2;
         }
         shown[b] = slot;
@@ -181,7 +188,7 @@ void road_lines(const RoadPos *p, u16 *vs)
     const s16 *pr = hw + ROAD_LINES;                     /* bord droit */
     const s16 *km = pr + ROAD_LINES;                     /* tout bitume */
     const u16 *e = (const u16 *)km + ROAD_LINES;         /* poids */
-    u16 *h = road_hscroll + (ROAD_HORIZON + ROAD_LINES) * 2 + 1;   /* mot du plan B */
+    u16 *h = road_hscroll + (ROAD_HORIZON + ROAD_LINES) * 2;   /* mot du plan A */
     s16 *rs = road_shift + ROAD_LINES;
     u16 next = ROAD_SEGMENT - p->frac;  /* profondeur du début du segment suivant */
     /* Sous l'écran, la courbure entre la caméra et la ligne du bas (prise à
@@ -194,7 +201,7 @@ void road_lines(const RoadPos *p, u16 *vs)
     s32 cs = (s32)*curve << 13;
     u16 vd = *dark ? ROAD_VS_DARK : 0;
     s16 n;
-    vs += ROAD_LINES * 2 + 1;   /* au-delà du mot du plan B de la ligne 103 */
+    vs += ROAD_LINES * 2;       /* au-delà du mot du plan A de la ligne 103 */
     for (n = ROAD_LINES - ROAD_LMIN; n; n--) {
         const u16 zl = *--z;
         s16 sh, X, w, a, hs;

@@ -2,7 +2,7 @@
 """La route de la ROM (src/road.c, road_update), recalculée en Python avec
 les mêmes entiers : décalage du centre, couleur, défilements horizontal et
 vertical de chaque ligne, puis l'image des lignes 120 à 223 tirée des
-rangées du plan B (road.py)."""
+rangées du plan A (road.py)."""
 import os
 import sys
 
@@ -68,6 +68,11 @@ def scroll(L, sh, dark):
     return hs & 0x3FF, VS_DARK if dark else 0
 
 
+# Sprite de test de src/main.c (ROM sans objets) : 32 x 32, couleur 7,
+# priorité basse : devant la route, derrière la voiture.
+TEST_SPRITE, SPRITE_X, SPRITE_Y = True, 144, 170
+
+
 def car_slot(track, seg):
     """Image de la voiture (src/road.c : car_update)."""
     return car.slot_for(track.curve(seg + car.LOOKAHEAD))
@@ -86,7 +91,10 @@ def render(track, seg, frac, sh=None, dark=None):
         hs, vs = scroll(L, sh[L], dark[L])
         row = rows[(road.HORIZON + L + vs) & 255]
         line = [row[(x - hs) & 1023] for x in range(320)]
-        y = road.HORIZON + L - car.TOP
+        Y = road.HORIZON + L
+        if TEST_SPRITE and SPRITE_Y <= Y < SPRITE_Y + 32:
+            line[SPRITE_X:SPRITE_X + 32] = [7] * 32     # devant la route
+        y = Y - car.TOP
         if y >= 0:
             for i, c in enumerate(img[y]):
                 if c and 0 <= x0 + i < 320:

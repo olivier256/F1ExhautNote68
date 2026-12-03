@@ -36,25 +36,29 @@ Calcul ligne par ligne, comme les jeux de l'époque (pages de Lou), dans
   s'ajoute à la pente, la pente au décalage. Ni projection ni division ;
 - dans les 38 lignes du haut et sous la voiture, la courbure est
   interpolée dans le segment : la route ne saute pas d'une image à l'autre ;
-- le **plan B** est une pile de lignes de route (`tools/road.py`) : pour
+- le **plan A** est une pile de lignes de route (`tools/road.py`) : pour
   chaque ligne d'écran, une rangée claire et une sombre à la bonne largeur.
   Une **interruption à chaque ligne** (`src/crt0.s`) écrit le défilement
   vertical qui choisit la rangée (la couleur aujourd'hui, la largeur des
   bosses demain) ; le défilement horizontal place la route. Une route plus
   large que l'écran ne montre jamais ses deux bords : sa rangée est
   resserrée, et le défilement se cale sur le bord visible ;
-- au-dessus de l'horizon, la **fenêtre** : le ciel (le plan B y montre des
+- au-dessus de l'horizon, la **fenêtre** : le ciel (le plan A y montre des
   rangées de route) ;
-- le **plan A** : la **voiture du joueur**, vue de dos, 160 pixels de large
+- le **plan B** : la **voiture du joueur**, vue de dos, 160 pixels de large
   (la moitié de l'écran) sur 72 de haut, lignes 152 à 223. Dessin original
   (`tools/car.py` : une monoplace stylisée rendue en 3D par le script, à
   remplacer par un vrai dessin), en 9 angles de lacet : droite, 4 vers la
-  gauche, et leurs reflets (mêmes tiles). Le plan A est une grande carte de
-  ces images, 3 bandes de 3, une tous les 320 pixels : le défilement du
-  plan A (horizontal par ligne, vertical par l'interruption de la ligne
-  151) montre l'image voulue, et ses voisines restent hors de l'écran ; pas
-  besoin de jouer sur les priorités. En attendant le pilote, la voiture
-  s'oriente selon le virage qui vient (`car_update`). 499 tiles ;
+  gauche, et leurs reflets (mêmes tiles). Le plan B est une grande carte de
+  ces images, collées (3 bandes de 4 : 12 places), **toutes en priorité
+  basse**, donc cachées sous la route opaque du plan A (et sous le ciel de
+  la fenêtre). L'image montrée passe en **priorité haute** : devant la
+  route et devant les objets, qui sont des sprites en priorité basse (ils
+  passent donc derrière la voiture). Changer d'image : 18 DMA pendant la
+  VBlank (l'ancienne image en priorité basse, la nouvelle en haute, 1 152
+  octets). Le défilement du plan B, le même sur tout l'écran, met la bande
+  de l'image en bas. En attendant le pilote, la voiture s'oriente selon le
+  virage qui vient (`car_update`). 499 tiles ;
 - la route s'arrête à la ligne 122 (64 segments) : la ligne 121 en
   couvrirait 43, et sautait d'une image à l'autre (39 px).
 
@@ -136,10 +140,13 @@ ROM a écrite dans le journal :
 
 1. **exactitude** : `tools/roadmodel.py` refait le calcul de `road_update`
    en Python, avec les mêmes entiers, et dessine les lignes à partir des
-   tiles du plan B ; chaque pixel de la capture doit être identique ;
+   tiles du plan A ; chaque pixel de la capture doit être identique ;
 2. **continuité** : pas de cassure du bord d'une ligne à l'autre (courbure
    seconde du centre sous 2 px plus la rotation due à la courbure, hors
    lignes bornées et lignes de l'horizon plus longues qu'un segment) ;
+   `make check` (ROM sans objets) affiche aussi un sprite de test, en
+   priorité basse, derrière la voiture : il doit passer devant la route et
+   derrière la voiture ;
 3. pour information, l'écart du centre à la projection exacte de F1EN32
    (`tools/roadref.py`, en flottants) ;
 4. **fluidité** : à chaque image du tour (pas seulement aux captures),
@@ -154,12 +161,14 @@ bien plus large) ; accélération d'une ligne : 18 px au plus, 2 px pour 99 %
 des lignes.
 
 **Coût** (NTSC, un tour de 6 000 images, avec les objets) : route et
-voiture **34 000 cycles par image** en moyenne (45 500 au pire, quand
-l'image de la voiture change). Les interruptions de ligne : 107 par image,
-224 cycles chacune (mesuré), **24 000 cycles** (19 %), pendant l'affichage
-des lignes 119 à 224. Objets 19 300 en moyenne, 52 500 au pire. Pire
-image : 98 600 cycles de travail (77 %), plus les interruptions : aucune
-image sautée sur le tour, mais il reste peu de marge.
+voiture **34 000 cycles par image** en moyenne (42 800 au pire). Changer
+d'image de voiture : jusqu'à 12 000 cycles de DMA pendant la VBlank. Les
+interruptions de ligne : 107 par image, 224 cycles chacune (mesuré),
+**24 000 cycles** (19 %), pendant l'affichage des lignes 119 à 224. Objets
+19 300 en moyenne, 58 600 au pire. Pire image : 111 700 cycles de travail
+(87 %, interruptions comprises quand le travail déborde sur la route) ; le
+travail finit au plus tard à la ligne 191 : aucune image sautée sur le
+tour, mais presque plus de marge.
 
 **VRAM** : route 85 tiles, voiture 499, objets 716 : pour tenir, leur plus
 grande taille est ramenée de 160 à 74 pixels (`tools/props.py` réduit
@@ -219,11 +228,11 @@ et sur macOS.
 | `src/md.ld`           | carte mémoire : ROM en 000000, RAM en FF0000            |
 | `src/md.h`            | types, `muls16`/`mulu16`, VDP, carte VRAM, `MD_MARK`    |
 | `src/main.c`          | initialisation du VDP, boucle d'image                  |
-| `src/road.c`, `road.h` | la route, ligne par ligne, sur le plan B             |
+| `src/road.c`, `road.h` | la route (plan A), ligne par ligne ; la voiture (plan B) |
 | `src/road_asm.S`      | `road_update` en assembleur (même calcul que le C)      |
 | `data/track.txt`      | le circuit (format de F1 Exhaust Note 32)              |
-| `tools/road.py`       | route : tiles du plan B, tables par ligne (C)          |
-| `tools/car.py`        | la voiture du plan A, rendue en 3D (écrite par road.py) |
+| `tools/road.py`       | route : tiles du plan A, tables par ligne (C)          |
+| `tools/car.py`        | la voiture du plan B, rendue en 3D (écrite par road.py) |
 | `src/props.c`, `props.h` | objets : tailles précalculées, tranches, sprites    |
 | `tools/trackdef.py`   | lecture du circuit, partagée                           |
 | `tools/track.py`      | circuit vers C : courbure, bandes, objets              |

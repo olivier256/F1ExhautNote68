@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""La voiture du joueur, vue de dos, pour le plan A : un dessin original
+"""La voiture du joueur, vue de dos, pour le plan B : un dessin original
 (monoplace de F1 stylisée) rendu en 3D par ce script, à plusieurs angles de
 lacet, puis découpé en tiles.
 
@@ -9,9 +9,11 @@ et au-dessus, peinture du plus loin au plus proche, ombrage selon
 l'orientation des faces. Image de W x H pixels (moitié de l'écran en
 largeur, un tiers en hauteur), couleurs de la palette 2.
 
-Plan A (128 x 32 cellules) : 3 bandes de 9 rangées de cellules, 3 images
-par bande, une tous les 320 pixels (en 56, 376 et 696) : en calant le
-défilement horizontal sur une image, ses voisines restent hors de l'écran.
+Plan B (128 x 32 cellules) : 3 bandes de 9 rangées de cellules, 4 images
+collées par bande (256 pixels chacune). Toutes en priorité basse, sous la
+route du plan A, sauf l'image montrée, en priorité haute : elle passe
+devant la route et les objets (sprites en priorité basse), ses voisines
+restent cachées sous la route.
 Angles : 0, puis 4 vers la gauche ; les 4 vers la droite sont leurs
 reflets (mêmes tiles, retournées).
 
@@ -181,10 +183,13 @@ def images():
     return [render(a, f, ox, oy) for a in ANGLES]
 
 
+PER_BAND = 1024 // W            # images collées : 4 par bande de 9 rangées
+
+
 def slots():
     """(bande, colonne, angle, retournée) pour chaque image du plan."""
     order = [(0, False)] + [(k, False) for k in range(1, 5)] + [(k, True) for k in range(1, 5)]
-    return [(i // 3, i % 3, k, flip) for i, (k, flip) in enumerate(order)]
+    return [(i // PER_BAND, i % PER_BAND, k, flip) for i, (k, flip) in enumerate(order)]
 
 
 # La voiture penche vers le virage qui vient (en attendant le pilote) : image
@@ -210,7 +215,7 @@ def displayed(slot, _cache={}):
 
 
 def emit(out, first):
-    """Écrit tiles, palette et plan A dans out ; renvoie le nombre de tiles."""
+    """Écrit tiles, palette et plan B dans out ; renvoie le nombre de tiles."""
     imgs = images()
     tiles, index = [], {}
 
@@ -243,16 +248,27 @@ def emit(out, first):
                 v = cm[cy][W // 8 - 1 - cx] if flip else cm[cy][cx]
                 if flip and v:
                     v ^= 1 << 11
-                plane[(band * 9 + cy) * 128 + col * 40 + (40 - W // 8) // 2 + cx] = v
-    out.write("\n/* La voiture (tools/car.py) : tiles, palette 2, plan A. */\n")
+                plane[(band * 9 + cy) * 128 + col * (W // 8) + cx] = v
+    # Pour chaque image, ses 9 rangées de 32 entrées en priorité haute : le
+    # moteur les copie dans le plan B (DMA) pour la montrer, puis remet
+    # celles de car_plane (priorité basse) pour la cacher.
+    high = []
+    for band, col, _, _ in slots():
+        for cy in range(H // 8):
+            base = (band * 9 + cy) * 128 + col * (W // 8)
+            high += [v | 0x8000 if v else 0 for v in plane[base:base + W // 8]]
+    out.write("\n/* La voiture (tools/car.py) : tiles, palette 2, plan B. */\n")
     out.write("const u16 car_first_tile = %d;\nconst u16 car_tile_count = %d;\n" % (first, len(tiles)))
     out.write("const u16 car_palette[16] = { %s };\n" % ", ".join("0x%03X" % c for c in PALETTE))
     out.write("const u32 car_tiles[] = {\n")
     for t in tiles:
         out.write("    " + ", ".join("0x%08XUL" % int.from_bytes(t[i:i + 4], "big") for i in range(0, 32, 4)) + ",\n")
-    out.write("};\n\n/* Plan A, 32 lignes de 128 cellules. */\nconst u16 car_plane[] = {\n")
+    out.write("};\n\n/* Plan B, 32 lignes de 128 cellules, tout en priorité basse. */\nconst u16 car_plane[] = {\n")
     for i in range(0, len(plane), 16):
         out.write("    " + ", ".join("0x%04X" % v for v in plane[i:i + 16]) + ",\n")
+    out.write("};\n\n/* Par image : 9 rangées de 32 entrées, en priorité haute. */\nconst u16 car_high[] = {\n")
+    for i in range(0, len(high), 16):
+        out.write("    " + ", ".join("0x%04X" % v for v in high[i:i + 16]) + ",\n")
     out.write("};\n")
     return len(tiles)
 

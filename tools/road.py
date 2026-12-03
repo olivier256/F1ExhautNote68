@@ -109,6 +109,8 @@ def main():
         for i in range(0, Z_MAX + 1, 16):
             out.write("    " + ", ".join(str(v) for v in table[i:i + 16]) + ",\n")
         out.write("};\n")
+    out.write("\n/* Inverses des petits écarts de hauteur (dy128 de 3 à 255) : 65536 / dy. */\n")
+    out.write("const u16 road_recip[256] = { %s };\n" % ", ".join(str(65536 // d if d >= 3 else 0) for d in range(256)))
     out.write("\n/* Hauteur au-dessus de l'horizon (1/16 de pixel) d'un point de la route\n   à la distance d4 (quarts d'unité) : 16 x 640 x 128 / (4 x d4). */\n")
     v16 = [16 * (ROAD_LINES - 1)] + [min(16 * (ROAD_LINES - 1), 16 * CAM_H * FOCAL // (4 * d)) for d in range(1, D4_MAX)]
     out.write("const u16 road_v16[%d] = {\n" % D4_MAX)

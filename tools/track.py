@@ -25,7 +25,7 @@ dark = [track.dark(i) for i in range(n + EXTRA)]
 out.write("const u16 track_count = %d;\n\nconst s16 track_curve[%d] = {\n" % (n, n + EXTRA))
 for i in range(0, n + EXTRA, 16):
     out.write("    " + ", ".join(str(v) for v in curve[i:i + 16]) + ",\n")
-out.write("};\n\nconst u8 track_dark[%d] = {\n" % (n + EXTRA))
+out.write("};\n\nconst u16 track_dark[%d] = {\n" % (n + EXTRA))
 for i in range(0, n + EXTRA, 32):
     out.write("    " + ", ".join(str(v) for v in dark[i:i + 32]) + ",\n")
 out.write("};\n")

@@ -126,16 +126,21 @@ pixel près sur toutes les lignes, bandes toutes justes** ; `make check`
 passe.
 
 **Coût** (NTSC, un tour réel de 6 000 images, avec les objets) : route
-**54 300 cycles par image (42 %)** en assembleur (`src/road_asm.S` ; 66 800
-en C, `make ROAD_ASM=0`), objets 19 300 en moyenne (45 000 au pire), DMA et
-avancée ~3 000. Pire image : **103 300 cycles, 81 %** : 60 images/s
-tenues, sans DMA pendant l'affichage. L'assembleur produit exactement les
-mêmes images que le C (600 captures d'un tour, identiques octet pour
-octet). Dans la route : ~9 000 cycles pour les 128 segments qui ne
-couvrent aucune ligne (70 chacun), ~9 000 pour les 127 lignes (70
-chacune), ~35 000 pour les 32 segments qui en couvrent (deux projections et
-une division chacun) : c'est près de l'horizon, où chaque ligne demande
-son propre segment, que se concentre le coût.
+**50 200 cycles par image en moyenne, 51 400 au pire** en assembleur
+(`src/road_asm.S` ; 66 000 en C, `make ROAD_ASM=0`), objets 19 300 en
+moyenne (45 000 au pire), DMA et avancée ~3 000. Pire image : **99 200
+cycles, 77,5 %** : 60 images/s tenues, sans DMA pendant l'affichage.
+Vers l'horizon (écart de hauteur entre bords < 256/128 de ligne, deux
+segments couverts sur trois), la pente se calcule par une table d'inverses
+(`road_recip`, 512 octets) et une multiplication au lieu d'une division.
+Un bord partagé par deux segments n'est projeté qu'une fois.
+
+L'assembleur calcule exactement la même table de défilement que le C :
+vérifié dans une ROM de test qui appelle les deux à chaque image et compare
+les 448 mots de `road_hscroll` et les 128 de `road_shift`, sur un tour
+entier (6 438 positions, 1 062 segments) : aucun écart. (Comparer des
+captures des deux ROM à la même image ne marche pas : la ROM assembleur
+démarre une image plus tôt, elle a donc une position d'avance.)
 
 **Attention** : jusqu'au patch 0003 de BlastEm, une image comptait double
 en mode sans affichage. Les mesures « sur un tour » ci-dessus portent en

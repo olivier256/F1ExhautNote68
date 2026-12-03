@@ -7,7 +7,8 @@
 |   d5 compteur de segments       d6 clip (lignes     bord couvre des lignes)
 |   d7 near_x4 (bord proche       L >= clip déjà      a2 courbure du segment suivant
 |      projeté, quarts de px)     couvertes)          a3 road_y128[z] du bord
-|   a4 dernier bord projeté (a3)  a5 road_kz[z] du bord
+|   a4 dernier bord projeté (a3)  a5 road_kz - road_y128 (road_kz[z] = (a3, a5))
+|   a6 track_dark - track_curve (sombre du segment n = -2(a2, a6))
 | Variables sur la pile : 0(sp) top, 2(sp) segment sombre.
 
 #if ROAD_ASM
@@ -46,15 +47,19 @@ road_update:
     add.l   %d0, %d0
     lea     road_y128, %a3
     adda.l  %d0, %a3
-    lea     road_kz, %a5
-    adda.l  %d0, %a5
+    move.l  #road_kz, %d0               | écarts entre tables (calculés ici :
+    sub.l   #road_y128, %d0             | l'assembleur ne connaît pas leurs adresses)
+    movea.l %d0, %a5
+    move.l  #track_dark, %d0
+    sub.l   #track_curve, %d0
+    movea.l %d0, %a6
     move.w  #LINES, %d6                 | clip
     move.w  #LINES * 128 - 127, %d4     | limite
     suba.l  %a4, %a4                    | aucun bord projeté
     moveq   #0, %d7
     move.w  #158, %d5                   | n = 1 à 159
 
-| --- Segments : la plupart ne couvrent aucune ligne (environ 60 cycles) ---
+| --- Segments : la plupart ne couvrent aucune ligne (environ 54 cycles) ---
 .Lloop:
     add.l   %d3, %d2                    | curveX += curveDX
     move.w  (%a2)+, %d0
@@ -64,7 +69,6 @@ road_update:
     bhi.s   .Lcover                     | y128 < limite : des lignes à couvrir
 .Lnext:
     lea     512(%a3), %a3
-    lea     512(%a5), %a5
     dbra    %d5, .Lloop
     bra     .Lgrass
 
@@ -78,35 +82,50 @@ road_update:
     move.l  %d2, %d1
     sub.l   %d3, %d1
     add.l   %d0, %d1
-    move.w  -512(%a5), %d0
+    move.w  0(%a0, %a5.l), %d0          | road_kz du bord n - 1
     bsr     project
     move.w  %d1, %d7
 1:  | Bord lointain (n)
     move.l  %d2, %d1
-    move.w  (%a5), %d0
+    move.w  0(%a3, %a5.l), %d0          | road_kz du bord n
     bsr     project                     | d1.w = far_x4
     | top = (y128 + 127) >> 7
     move.w  (%a3), %d0
     add.w   #127, %d0
     lsr.w   #7, %d0
     move.w  %d0, (%sp)
-    | sombre = track_dark[segment n]
-    move.l  %a2, %d0
-    sub.l   #track_curve, %d0
-    lsr.l   #1, %d0
-    lea     track_dark - 1, %a0
-    move.b  0(%a0, %d0.l), 2(%sp)
-    | num = (near_x4 - far_x4) x 8192 ; le bord lointain devient le proche
+    | sombre = track_dark[segment n] (même pas que track_curve)
+    move.w  -2(%a2, %a6.l), 2(%sp)
+    | Δx = near_x4 - far_x4 ; le bord lointain devient le proche
     move.w  %d7, %d0
     sub.w   %d1, %d0
     move.w  %d1, %d7
+    | dy = near_y128 - y128 (> 0)
+    move.w  -512(%a3), %d4
+    sub.w   (%a3), %d4
+    cmp.w   #3, %d4
+    blo.s   8f
+    cmp.w   #256, %d4
+    bhs.s   8f
+    | Petit écart (vers l'horizon) : pente = Δx x (65536 / dy) >> 3, sans division
+    add.w   %d4, %d4
+    lea     road_recip, %a0
+    muls    0(%a0, %d4.w), %d0
+    asr.l   #3, %d0
+    cmp.l   #32767, %d0
+    ble.s   9f
+    move.w  #32767, %d0
+    bra.s   5f
+9:  cmp.l   #-32767, %d0
+    bge.s   5f
+    move.w  #-32767, %d0
+    bra.s   5f
+8:  | Sinon : num = Δx x 8192, divisé par dy (divisés par 2 si dy > 32 767)
     ext.l   %d0
     swap    %d0
     clr.w   %d0
     asr.l   #3, %d0
-    | dy = near_y128 - y128 (> 0) ; au-delà de 32 767, tout divisé par 2
-    move.w  -512(%a3), %d4
-    sub.w   (%a3), %d4
+    tst.w   %d4
     bpl.s   2f
     lsr.w   #1, %d4
     asr.l   #1, %d0
@@ -148,7 +167,7 @@ road_update:
     adda.w  %d1, %a1
     sub.w   %d1, %d6
     subq.w  #1, %d6
-    tst.b   2(%sp)
+    tst.w   2(%sp)
     bne.s   .Ldark
 .Llight:                                | ligne claire : A et B sur le centre
     move.l  %d4, %d1
@@ -195,17 +214,33 @@ road_update:
     rts
 
 | Entrée : d1.l = curveX (1/256 d'unité), d0.w = kz. Sortie : d1.w = écart
-| projeté en quarts de pixel, borné à ±2400. Détruit d0 et a1.
+| projeté en quarts de pixel, (X x kz) >> 14 borné à ±2400 ; mêmes valeurs
+| que la version C. Détruit d0 et a1.
 project:
-    asr.l   #8, %d1                     | unités du monde
+    asr.l   #8, %d1                     | X, unités du monde
     movea.w %d1, %a1
     cmpa.l  %d1, %a1
-    bne.s   1f
-    muls    %d0, %d1                    | tient sur 16 bits : (X x kz) >> 14
+    bne.s   1f                          | X ne tient pas sur 16 bits
+    cmp.w   #8191, %d0
+    bhi.s   5f                          | bords proches (z < 1025) : kz x 4 déborderait
+    | Chemin rapide : (X x 4 kz) >> 16, mot haut du produit (|résultat| <= 16 383)
+    add.w   %d0, %d0
+    add.w   %d0, %d0
+    muls    %d0, %d1
+    swap    %d1
+    cmp.w   #2400, %d1
+    ble.s   6f
+    move.w  #2400, %d1
+    rts
+6:  cmp.w   #-2400, %d1
+    bge.s   7f
+    move.w  #-2400, %d1
+7:  rts
+5:  muls    %d0, %d1                    | (X x kz) >> 14
     moveq   #14, %d0
     asr.l   %d0, %d1
     bra.s   2f
-1:  asr.l   #2, %d1                     | sinon : (X / 4 x kz) >> 12
+1:  asr.l   #2, %d1                     | (X / 4 x kz) >> 12
     muls    %d0, %d1
     moveq   #12, %d0
     asr.l   %d0, %d1

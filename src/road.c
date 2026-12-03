@@ -119,17 +119,24 @@ static inline __attribute__((always_inline))
 void cover(s16 top, s16 bottom, s16 far_x4, u16 far_y128, s16 near_x4, u16 near_y128, u8 dark)
 {
     u16 dy = near_y128 - far_y128;                 /* > 0 */
-    s32 num = (s32)(s16)(near_x4 - far_x4) * 8192; /* pente = num / dy : (Δx/4) / (dy/128) x 256 */
-    s16 slope;                  /* 1/256 de pixel par ligne */
+    const s16 dx4 = (s16)(near_x4 - far_x4);
+    s16 slope;                  /* 1/256 de pixel par ligne : (Δx/4) / (dy/128) x 256 */
     s32 x, step;                /* 16.16 */
     u16 *h = road_hscroll + (ROAD_HORIZON + top) * 2;
     s16 *rs = road_shift + top;
     s16 i;
-    if (dy > 32767) {           /* diviseur sur 16 bits signés */
-        dy >>= 1;
-        num >>= 1;
+    if (dy >= 3 && dy < 256) {
+        /* Petit écart (vers l'horizon) : Δx x (65536 / dy) / 8, sans division. */
+        const s32 q = muls16(dx4, (s16)road_recip[dy]) >> 3;
+        slope = q > 32767 ? 32767 : (q < -32767 ? -32767 : (s16)q);
+    } else {
+        s32 num = (s32)dx4 * 8192;
+        if (dy > 32767) {       /* diviseur sur 16 bits signés */
+            dy >>= 1;
+            num >>= 1;
+        }
+        slope = dy ? divs16_sat(num, (s16)dy) : 0;
     }
-    slope = dy ? divs16_sat(num, (s16)dy) : 0;
     /* Centre à la ligne top : far + pente x (128 x top - far_y128) / 128,
        plus un demi-pixel pour arrondir au plus proche. */
     x = ((s32)far_x4 << 14) + (muls16(slope, (s16)(top * 128 - far_y128)) << 1) + 0x8000L;

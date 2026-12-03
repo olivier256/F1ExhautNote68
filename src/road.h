@@ -16,11 +16,12 @@ extern const u16 road_first_tile, road_tile_count;
 extern const u32 road_tiles[];
 extern const u16 road_plane_a[], road_plane_b[];
 extern const u16 road_y128[], road_kz[];  /* par distance z, 0 à ROAD_Z_MAX */
+extern const u16 road_recip[256];          /* 65536 / dy, pour les petits écarts de hauteur */
 extern const u16 track_count;
 /* Par segment, sur track_count + 160 segments (le début du circuit recopié
    après sa fin) : courbure en 1/256 d'unité, et 1 pour les segments sombres. */
 extern const s16 track_curve[];
-extern const u8 track_dark[];
+extern const u16 track_dark[];   /* en mots : même pas que track_curve */
 extern const u16 road_v16[];
 
 /* Table de défilement horizontal (mode ligne par ligne) : pour chaque
